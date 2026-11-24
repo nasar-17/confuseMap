@@ -26,3 +26,13 @@ P14 Nasaruddin: empat tabel, antarmuka, sesi dengan kode/QR, peserta anonim dan 
 ## Git
 
 main menyimpan fondasi. nasar-dev dan rifqi-dev berangkat dari fondasi yang sama. Pekerjaan P14 berada di nasar-dev dan tidak di-merge ke main.
+
+## P14 pada nasar-dev
+
+Fitur tersedia: buat sesi, kode enam karakter dan QR, tautan rahasia pengelola, gabung anonim, tambah/baca topik dosen dan mahasiswa, serta empat tabel MySQL. Buka halaman awal untuk membuat atau bergabung ke sesi. Simpan tautan rahasia melalui tombol di ruang dosen; tanpa akun, tautan tersebut menjadi akses pengelola. Token peserta digunakan ulang oleh browser untuk sesi yang sama.
+
+Untuk akses QR melalui Wi-Fi, set `PUBLIC_BASE_URL=http://IP_WIFI_LAPTOP:8080` pada .env, lalu `docker compose up -d`. Gunakan IP laptop yang dapat dijangkau peserta, bukan localhost atau IP virtual WSL. Buka origin yang sama pada browser dosen. Pembaruan topik antar-browser pada P14 memakai tombol Muat ulang, tanpa polling otomatis.
+
+Skema berada di [database/schema.sql](database/schema.sql). Startup menginisialisasi empat tabel secara idempoten pada volume baru maupun volume fondasi yang sudah ada. Tabel responses baru disiapkan; fitur respons, prioritas, status dan WebSocket belum aktif.
+
+Jalankan `npm test` setelah Docker siap. Pemeriksaan MySQL dan persistensi beserta kontrak API dan panduan integrasi P15 tersedia di [docs/integrasi-rifqi.md](docs/integrasi-rifqi.md). Validasi build, HTTP, MySQL dan persistensi juga dijalankan dengan binary resmi Compose v2.39.4 (SHA-256 diverifikasi). Instalasi Compose bawaan mesin tetap v5.6.0; deployment lanjutan tetap tugas tim.

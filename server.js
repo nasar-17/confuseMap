@@ -1,10 +1,254 @@
-const express = require('express');
-const mysql = require('mysql2/promise');
+const express = require("express");
+const mysql = require("mysql2/promise");
+const QRCode = require("qrcode");
+const { randomBytes, randomInt, createHash } = require("node:crypto");
+const { readFile } = require("node:fs/promises");
+const path = require("node:path");
 const app = express();
-const pool = mysql.createPool({ host: process.env.DB_HOST || 'db', port: Number(process.env.DB_PORT || 3306), database: process.env.DB_NAME || 'confusemap', user: process.env.DB_USER || 'confusemap', password: process.env.DB_PASSWORD, connectionLimit: 10 });
-app.get('/health', async (req, res) => {
-  try { await pool.query('SELECT 1'); res.json({ status: 'ok', database: 'connected' }); }
-  catch { res.status(503).json({ status: 'unavailable' }); }
+app.disable("x-powered-by");
+const pool = mysql.createPool({
+  host: process.env.DB_HOST || "db",
+  port: Number(process.env.DB_PORT || 3306),
+  database: process.env.DB_NAME || "confusemap",
+  user: process.env.DB_USER || "confusemap",
+  password: process.env.DB_PASSWORD,
+  connectionLimit: 10,
+  supportBigNumbers: true,
+  bigNumberStrings: true,
+  charset: "utf8mb4",
 });
-app.get('/', (req, res) => res.send('ConfuseMap ? fondasi P14'));
-app.listen(Number(process.env.PORT || 3000), '0.0.0.0');
+const base = new URL(process.env.PUBLIC_BASE_URL || "http://localhost:8080");
+if (
+  !["http:", "https:"].includes(base.protocol) ||
+  base.username ||
+  base.password ||
+  base.pathname !== "/" ||
+  base.search ||
+  base.hash
+)
+  throw new Error("PUBLIC_BASE_URL harus berupa origin HTTP/HTTPS");
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+const secret = () => randomBytes(32).toString("hex");
+const fail = (status, message) => Object.assign(new Error(message), { status });
+function text(value, max, label) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max)
+    throw fail(400, `${label} wajib diisi, maksimal ${max} karakter.`);
+  return value.trim();
+}
+function code(value) {
+  if (!/^[A-Z2-9]{6}$/.test(value))
+    throw fail(400, "Kode sesi harus berisi 6 huruf/angka.");
+  return value;
+}
+app.use((req, res, next) => {
+  res.set({
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy":
+      "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  });
+  if (req.path.startsWith("/api/")) res.set("Cache-Control", "no-store");
+  next();
+});
+app.use(express.json({ limit: "8kb" }));
+// shortcut: limiter satu proses; gunakan penyimpanan bersama jika web direplikasi.
+const attempts = new Map();
+const cleanup = setInterval(() => {
+  for (const [key, entry] of attempts)
+    if (entry.until < Date.now()) attempts.delete(key);
+}, 60000);
+cleanup.unref();
+app.use("/api", (req, res, next) => {
+  if (req.method !== "POST") return next();
+  const key = req.ip;
+  const now = Date.now();
+  let entry = attempts.get(key);
+  if (!entry || entry.until <= now) {
+    entry = { count: 0, until: now + 60000 };
+    attempts.set(key, entry);
+  }
+  if (++entry.count > 120) {
+    res.set("Retry-After", String(Math.ceil((entry.until - now) / 1000)));
+    return next(fail(429, "Terlalu banyak permintaan. Tunggu satu menit."));
+  }
+  next();
+});
+app.get("/health", async (req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    res.json({ status: "ok", database: "connected" });
+  } catch {
+    res.status(503).json({ status: "unavailable" });
+  }
+});
+app.post("/api/sessions", async (req, res) => {
+  const title = text(req.body?.title, 120, "Nama sesi");
+  const managerToken = secret();
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const sessionCode = Array.from(
+      { length: 6 },
+      () => alphabet[randomInt(alphabet.length)],
+    ).join("");
+    try {
+      await pool.execute(
+        "INSERT INTO sessions (code, title, manager_token_hash) VALUES (?, ?, ?)",
+        [sessionCode, title, hash(managerToken)],
+      );
+      return res
+        .status(201)
+        .json({
+          code: sessionCode,
+          title,
+          managerToken,
+          managerUrl: `${base.origin}/session/${sessionCode}#manager=${managerToken}`,
+          joinUrl: `${base.origin}/join/${sessionCode}`,
+        });
+    } catch (error) {
+      if (error.code !== "ER_DUP_ENTRY") throw error;
+    }
+  }
+  throw fail(503, "Belum dapat membuat kode sesi. Silakan coba lagi.");
+});
+async function getSession(req) {
+  const sessionCode = code(req.params.code);
+  const [rows] = await pool.execute(
+    "SELECT id, code, title, manager_token_hash, created_at FROM sessions WHERE code = ?",
+    [sessionCode],
+  );
+  if (!rows.length)
+    throw fail(404, "Sesi tidak ditemukan. Periksa kembali kodenya.");
+  return rows[0];
+}
+app.post("/api/sessions/:code/join", async (req, res) => {
+  const session = await getSession(req);
+  const participantToken = secret();
+  await pool.execute(
+    "INSERT INTO participants (session_id, token_hash) VALUES (?, ?)",
+    [session.id, hash(participantToken)],
+  );
+  res
+    .status(201)
+    .json({ code: session.code, title: session.title, participantToken });
+});
+async function authorize(req, res, next) {
+  const token = /^Bearer ([a-f0-9]{64})$/.exec(
+    req.get("authorization") || "",
+  )?.[1];
+  if (!token)
+    throw fail(
+      401,
+      "Token akses diperlukan. Bergabung kembali atau buka tautan pengelola.",
+    );
+  const session = await getSession(req);
+  if (hash(token) === session.manager_token_hash)
+    req.actor = { role: "dosen", participantId: null };
+  else {
+    const [rows] = await pool.execute(
+      "SELECT id FROM participants WHERE session_id = ? AND token_hash = ?",
+      [session.id, hash(token)],
+    );
+    if (!rows.length)
+      throw fail(403, "Token tidak memiliki akses ke sesi ini.");
+    req.actor = { role: "mahasiswa", participantId: rows[0].id };
+  }
+  req.session = session;
+  next();
+}
+app.get("/api/sessions/:code", authorize, async (req, res) => {
+  const [counts] = await pool.execute(
+    "SELECT COUNT(*) AS total FROM participants WHERE session_id = ?",
+    [req.session.id],
+  );
+  res.json({
+    code: req.session.code,
+    title: req.session.title,
+    createdAt: req.session.created_at,
+    role: req.actor.role,
+    participantCount: Number(counts[0].total),
+    joinUrl: `${base.origin}/join/${req.session.code}`,
+  });
+});
+app.get("/api/sessions/:code/qr", authorize, async (req, res) => {
+  if (req.actor.role !== "dosen")
+    throw fail(403, "Hanya pengelola yang dapat mengakses QR.");
+  const png = await QRCode.toBuffer(`${base.origin}/join/${req.session.code}`, {
+    width: 360,
+    margin: 2,
+    errorCorrectionLevel: "M",
+  });
+  res.type("png").send(png);
+});
+app.get("/api/sessions/:code/topics", authorize, async (req, res) => {
+  const [rows] = await pool.execute(
+    "SELECT id, content, author_role AS authorRole, created_at AS createdAt FROM topics WHERE session_id = ? ORDER BY created_at, id",
+    [req.session.id],
+  );
+  res.json({ topics: rows });
+});
+app.post("/api/sessions/:code/topics", authorize, async (req, res) => {
+  const content = text(req.body?.content, 1000, "Topik");
+  const [result] = await pool.execute(
+    "INSERT INTO topics (session_id, participant_id, author_role, content) VALUES (?, ?, ?, ?)",
+    [req.session.id, req.actor.participantId, req.actor.role, content],
+  );
+  res
+    .status(201)
+    .json({ id: String(result.insertId), content, authorRole: req.actor.role });
+});
+app.use("/api", (req, res) =>
+  res.status(404).json({ error: "Endpoint tidak ditemukan." }),
+);
+app.use(express.static(path.join(__dirname, "public"), { index: false }));
+app.get(["/", "/join/:code", "/session/:code"], (req, res) =>
+  res.sendFile(path.join(__dirname, "public/index.html")),
+);
+app.use((req, res) => res.status(404).send("Halaman tidak ditemukan."));
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status =
+    error.type === "entity.parse.failed" ? 400 : error.status || 500;
+  if (status >= 500) console.error("Request failed:", error.code || error.name);
+  res
+    .status(status)
+    .json({
+      error:
+        status >= 500
+          ? "Layanan belum tersedia. Silakan coba kembali."
+          : status === 400 && error.type === "entity.parse.failed"
+            ? "JSON tidak valid."
+            : error.message,
+    });
+});
+async function start() {
+  // Idempoten: volume fondasi telah ada sebelum schema P14 ditambahkan.
+  const schema = await readFile(
+    path.join(__dirname, "database/schema.sql"),
+    "utf8",
+  );
+  const connection = await pool.getConnection();
+  try {
+    for (const statement of schema
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean))
+      await connection.query(statement);
+  } finally {
+    connection.release();
+  }
+  const server = app.listen(Number(process.env.PORT || 3000), "0.0.0.0", () =>
+    console.log("ConfuseMap listening on 0.0.0.0:3000"),
+  );
+  for (const signal of ["SIGTERM", "SIGINT"])
+    process.on(signal, () => {
+      server.close(async () => {
+        await pool.end();
+        process.exit(0);
+      });
+      setTimeout(() => process.exit(1), 10000).unref();
+    });
+}
+start().catch((error) => {
+  console.error("Startup failed:", error.code || error.name);
+  process.exit(1);
+});

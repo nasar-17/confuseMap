@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f4f3eb" />
+    <title>ConfuseMap — Ruang untuk bertanya</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <a class="brand" href="/" aria-label="ConfuseMap beranda"
+        ><span class="brand-mark" aria-hidden="true">c<span>m</span></span
+        >confusemap<span class="brand-dot">®</span></a
+      ><span class="header-note">RUANG DISKUSI KELAS</span
+      ><span class="edition">TANPA AKUN. TANPA RAGU.</span>
+    </header>
+    <main>
+      <section id="home" class="home">
+        <div class="intro">
+          <p class="eyebrow">
+            <span class="dot"></span> IDE BESAR DIMULAI DARI PERTANYAAN KECIL
+          </p>
+          <h1>Masih bingung?<br /><em>Taruh di sini.</em></h1>
+          <p class="lead">
+            Satu ruang untuk hal-hal yang belum terang.<br />Kumpulkan
+            pertanyaan, buka percakapan,<br />dan pahami bersama.
+          </p>
+          <div class="diagram" aria-hidden="true">
+            <span>pertanyaan</span><i>↗</i><b>percakapan</b><i>↘</i
+            ><span>pemahaman</span>
+          </div>
+          <p class="intro-foot">01 / BERTANYA ADALAH BAGIAN DARI BELAJAR</p>
+        </div>
+        <div class="entry-panel">
+          <div class="panel-number">MULAI PERCAKAPAN <span>↗</span></div>
+          <h2>Kelas punya ruang.</h2>
+          <p>Buat sesi untuk kelas Anda, atau masuk dengan kode dari dosen.</p>
+          <form id="create-form">
+            <label for="title">BUAT SESI <span>UNTUK DOSEN</span></label
+            ><input
+              id="title"
+              name="title"
+              maxlength="120"
+              required
+              placeholder="Nama kelas atau materi"
+              autocomplete="off"
+            /><button type="submit" class="primary">
+              Buat ruang diskusi <span>↗</span>
+            </button>
+          </form>
+          <div class="divider"><span>SUDAH PUNYA KODE?</span></div>
+          <form id="join-form">
+            <label for="code">GABUNG ANONIM <span>UNTUK MAHASISWA</span></label>
+            <div class="join-row">
+              <input
+                id="code"
+                name="code"
+                maxlength="6"
+                minlength="6"
+                pattern="[A-Za-z2-9]{6}"
+                required
+                placeholder="ABC234"
+                autocomplete="off"
+                autocapitalize="characters"
+                aria-label="Kode sesi enam karakter"
+              /><button type="submit" class="dark">
+                Gabung <span>→</span>
+              </button>
+            </div>
+            <p class="form-note">
+              Tidak perlu nama. Pertanyaan Anda yang berarti.
+            </p>
+          </form>
+        </div>
+      </section>
+      <section id="room" class="room" hidden>
+        <div class="room-heading">
+          <div>
+            <p class="eyebrow" id="role-label"></p>
+            <h1 id="session-title"></h1>
+            <p class="room-subtitle">Tempat semua pertanyaan mendapat ruang.</p>
+          </div>
+          <a href="/" class="text-link">Kembali ke beranda ↗</a>
+        </div>
+        <div class="room-grid">
+          <aside class="session-aside">
+            <p class="eyebrow">KODE SESI</p>
+            <strong id="session-code" class="session-code"></strong>
+            <p id="participant-count" class="form-note"></p>
+            <div id="manager-tools" hidden>
+              <div class="qr-wrap">
+                <img
+                  id="qr"
+                  width="220"
+                  height="220"
+                  alt="QR Code untuk bergabung sebagai peserta"
+                />
+              </div>
+              <p class="form-note">
+                Pindai untuk bergabung. Gunakan jaringan Wi-Fi yang sama.
+              </p>
+              <button id="copy-join" class="outline" type="button">
+                Salin tautan peserta ↗
+              </button>
+              <div class="manager-note">
+                <p>TAUTAN PENGELOLA</p>
+                <p>
+                  Simpan untuk membuka kembali sesi. Tautan ini memberi akses
+                  pengelola; jangan bagikan kepada peserta.
+                </p>
+                <button id="copy-manager" class="text-link" type="button">
+                  Salin tautan rahasia ↗
+                </button>
+              </div>
+            </div>
+            <p id="anonymous-note" class="form-note" hidden>
+              Anda bergabung secara anonim. Akses tersimpan di browser ini.
+            </p>
+          </aside>
+          <div class="discussion">
+            <form id="topic-form" class="topic-composer">
+              <label for="topic">APA YANG INGIN ANDA BAHAS?</label
+              ><textarea
+                id="topic"
+                name="content"
+                rows="3"
+                maxlength="1000"
+                required
+                placeholder="Tuliskan pertanyaan atau topik yang belum jelas…"
+              ></textarea>
+              <div class="composer-bottom">
+                <span id="char-count">0 / 1000</span
+                ><button class="primary" type="submit">
+                  Tambahkan topik <span>↗</span>
+                </button>
+              </div>
+            </form>
+            <div class="list-heading">
+              <h2>Catatan kelas <span id="topic-count">00</span></h2>
+              <button id="refresh" class="text-link" type="button">
+                Muat ulang ↻
+              </button>
+            </div>
+            <p class="form-note refresh-note">
+              Muat ulang untuk melihat topik baru dari peserta lain.
+            </p>
+            <div id="topic-list"></div>
+            <div id="empty" class="empty">
+              <span aria-hidden="true">↗</span>
+              <h3>Pertanyaan pertama membuka jalan.</h3>
+              <p>Mulai dengan satu hal yang ingin Anda pahami.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div
+        id="feedback"
+        class="feedback"
+        role="status"
+        aria-live="polite"
+        hidden
+      ></div>
+    </main>
+    <footer>
+      <span>CONFUSEMAP / BELAJAR BERSAMA</span
+      ><span>Rasa ingin tahu selalu punya tempat. ↗</span>
+    </footer>
+  </body>
+</html>
