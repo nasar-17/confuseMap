@@ -2,11 +2,11 @@
   "name": "confusemap",
   "version": "0.1.0",
   "private": true,
-  "description": "Diskusi kelas anonim ? P14",
+  "description": "Diskusi kelas anonim - P14",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test tests/http.test.js"
   },
   "engines": {
     "node": ">=22 <23"
