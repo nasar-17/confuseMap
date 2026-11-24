@@ -95,15 +95,13 @@ app.post("/api/sessions", async (req, res) => {
         "INSERT INTO sessions (code, title, manager_token_hash) VALUES (?, ?, ?)",
         [sessionCode, title, hash(managerToken)],
       );
-      return res
-        .status(201)
-        .json({
-          code: sessionCode,
-          title,
-          managerToken,
-          managerUrl: `${base.origin}/session/${sessionCode}#manager=${managerToken}`,
-          joinUrl: `${base.origin}/join/${sessionCode}`,
-        });
+      return res.status(201).json({
+        code: sessionCode,
+        title,
+        managerToken,
+        managerUrl: `${base.origin}/session/${sessionCode}#manager=${managerToken}`,
+        joinUrl: `${base.origin}/join/${sessionCode}`,
+      });
     } catch (error) {
       if (error.code !== "ER_DUP_ENTRY") throw error;
     }
@@ -209,16 +207,14 @@ app.use((error, req, res, next) => {
   const status =
     error.type === "entity.parse.failed" ? 400 : error.status || 500;
   if (status >= 500) console.error("Request failed:", error.code || error.name);
-  res
-    .status(status)
-    .json({
-      error:
-        status >= 500
-          ? "Layanan belum tersedia. Silakan coba kembali."
-          : status === 400 && error.type === "entity.parse.failed"
-            ? "JSON tidak valid."
-            : error.message,
-    });
+  res.status(status).json({
+    error:
+      status >= 500
+        ? "Layanan belum tersedia. Silakan coba kembali."
+        : status === 400 && error.type === "entity.parse.failed"
+          ? "JSON tidak valid."
+          : error.message,
+  });
 });
 async function start() {
   // Idempoten: volume fondasi telah ada sebelum schema P14 ditambahkan.

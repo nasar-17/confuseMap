@@ -25,7 +25,11 @@ services:
       - db_data:/var/lib/mysql
       - ./database:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u $$MYSQL_USER -D confusemap -e 'SELECT 1' >/dev/null 2>&1"]
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1
+          -u $$MYSQL_USER -D confusemap -e 'SELECT 1' >/dev/null 2>&1
       interval: 5s
       timeout: 5s
       retries: 30
