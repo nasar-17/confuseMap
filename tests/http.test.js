@@ -16,7 +16,7 @@ async function request(path, { method = "GET", token, body } = {}) {
     headers: response.headers,
   };
 }
-test("P14 HTTP: sesi, anonim, topik, isolasi token, validasi, QR, dan batas P15", async () => {
+test("HTTP: sesi, anonim, topik, polling, isolasi token, dan QR", async () => {
   for (let attempt = 0; attempt < 40; attempt++) {
     try {
       if ((await request("/health")).status === 200) break;
@@ -131,6 +131,54 @@ test("P14 HTTP: sesi, anonim, topik, isolasi token, validasi, QR, dan batas P15"
     (await request(path + "/qr", { token: participant })).status,
     403,
   );
+  const secondJoin = await request(path + "/join", { method: "POST", body: {} });
+  assert.equal(secondJoin.status, 201);
+  const secondParticipant = secondJoin.data.participantToken;
+  const vote = (topicId, token, kind, sessionPath = path) =>
+    request(`${sessionPath}/topics/${topicId}/vote`, {
+      method: "POST",
+      token,
+      body: { kind },
+    });
+  const managerTopicId = managerTopic.data.id;
+  const studentTopicId = studentTopic.data.id;
+  assert.equal((await vote(managerTopicId, undefined, "paham")).status, 401);
+  assert.equal((await vote(managerTopicId, session.managerToken, "paham")).status, 403);
+  assert.equal((await vote(studentTopicId, participant, "paham")).status, 403);
+  assert.equal((await vote(managerTopicId, participant, "lainnya")).status, 400);
+  assert.equal((await vote("18446744073709551616", participant, "paham")).status, 400);
+  assert.equal((await vote(managerTopicId, other.managerToken, "paham")).status, 403);
+  const otherJoin = await request(`/api/sessions/${other.code}/join`, { method: "POST", body: {} });
+  assert.equal((await vote(managerTopicId, otherJoin.data.participantToken, "paham", `/api/sessions/${other.code}`)).status, 404);
+  for (const kind of ["bingung", "paham", "paham"]) {
+    const response = await vote(managerTopicId, participant, kind);
+    assert.equal(response.status, 200);
+    assert.equal(response.data.choice, kind);
+  }
+  assert.equal((await vote(studentTopicId, secondParticipant, "ingin_dibahas")).status, 200);
+  const readPolls = async (token) =>
+    (await request(path + "/topics", { token })).data.topics.map((topic) => {
+      assert.equal(Object.hasOwn(topic, "authorId"), false);
+      return topic.poll;
+    });
+  const [managerPoll, studentPoll] = await readPolls(participant);
+  assert.deepEqual(managerPoll, {
+    counts: { bingung: 0, ingin_dibahas: 0, paham: 1 },
+    choice: "paham",
+    canVote: true,
+  });
+  assert.deepEqual(studentPoll, {
+    counts: { bingung: 0, ingin_dibahas: 1, paham: 0 },
+    choice: null,
+    canVote: false,
+  });
+  for (const poll of await readPolls(session.managerToken)) {
+    assert.equal(poll.choice, null);
+    assert.equal(poll.canVote, false);
+  }
+  const [otherManagerPoll, otherStudentPoll] = await readPolls(secondParticipant);
+  assert.equal(otherManagerPoll.choice, null);
+  assert.equal(otherStudentPoll.choice, "ingin_dibahas");
   for (const route of ["/responses", "/status", "/priority"])
     assert.equal(
       (
@@ -143,7 +191,8 @@ test("P14 HTTP: sesi, anonim, topik, isolasi token, validasi, QR, dan batas P15"
       404,
     );
   const socket = await fetch(base + "/socket.io/?EIO=4&transport=polling");
-  assert.equal(socket.status, 404);
+  assert.equal(socket.status, 400);
+  assert.equal((await socket.json()).message, "Transport unknown");
   const malformed = await fetch(base + "/api/sessions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -162,6 +211,7 @@ test("P14 HTTP: sesi, anonim, topik, isolasi token, validasi, QR, dan batas P15"
     `/session/${session.code}`,
     "/style.css",
     "/app.js",
+    "/socket.io/socket.io.min.js",
   ])
     assert.equal((await fetch(base + route)).status, 200);
   assert.match(

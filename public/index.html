@@ -3,43 +3,55 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f4f3eb" />
-    <title>ConfuseMap — Ruang untuk bertanya</title>
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#f7f7fb" />
+    <title>TanyaJawab — Ruang untuk bertanya</title>
+    <link rel="icon" href="/logo.webp" type="image/webp" sizes="160x160" />
     <link rel="stylesheet" href="/style.css" />
+    <script src="/socket.io/socket.io.min.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
     <header class="masthead">
-      <a class="brand" href="/" aria-label="ConfuseMap beranda"
-        ><span class="brand-mark" aria-hidden="true">c<span>m</span></span
-        >confusemap<span class="brand-dot">®</span></a
-      ><span class="header-note">RUANG DISKUSI KELAS</span
-      ><span class="edition">TANPA AKUN. TANPA RAGU.</span>
+      <a class="brand" href="/" aria-label="TanyaJawab beranda">
+        <img class="brand-mark" src="/logo.webp" width="40" height="40" alt="" />TanyaJawab</a>
+        <span class="header-note">Ruang diskusi kelas</span>
     </header>
     <main>
       <section id="home" class="home">
-        <div class="intro">
-          <p class="eyebrow">
-            <span class="dot"></span> IDE BESAR DIMULAI DARI PERTANYAAN KECIL
-          </p>
-          <h1>Masih bingung?<br /><em>Taruh di sini.</em></h1>
-          <p class="lead">
-            Satu ruang untuk hal-hal yang belum terang.<br />Kumpulkan
-            pertanyaan, buka percakapan,<br />dan pahami bersama.
-          </p>
-          <div class="diagram" aria-hidden="true">
-            <span>pertanyaan</span><i>↗</i><b>percakapan</b><i>↘</i
-            ><span>pemahaman</span>
+        <div class="home-photo">
+          <div class="home-photo-slide">
+            <div class="home-photo-media">
+              <img
+                src="/mahasiswa-belajar.webp"
+                width="1152"
+                height="1152"
+                alt="Mahasiswa tampak bingung saat membaca catatan di perpustakaan."
+              />
+            </div>
+            <div class="home-photo-copy">
+              <h1>Masih bingung?<br /><em>Taruh di sini.</em></h1>
+              <p>Ajukan pertanyaan secara anonim dan bahas bersama di ruang diskusi kelas.</p>
+            </div>
           </div>
-          <p class="intro-foot">01 / BERTANYA ADALAH BAGIAN DARI BELAJAR</p>
+          <div class="home-photo-slide" aria-hidden="true">
+            <div class="home-photo-media">
+              <img
+                src="/mahasiswa-mau-bertanya.webp"
+                width="1152"
+                height="1152"
+                alt="Mahasiswi tampak cemas saat mengangkat tangan untuk bertanya di kelas."
+              />
+            </div>
+            <div class="home-photo-copy">
+              <h1>Mau bertanya?<br /><em>Masih malu?</em></h1>
+              <p>Tulis pertanyaan tanpa menyebut nama. Teman sekelas bisa ikut membahasnya.</p>
+            </div>
+          </div>
         </div>
         <div class="entry-panel">
-          <div class="panel-number">MULAI PERCAKAPAN <span>↗</span></div>
-          <h2>Kelas punya ruang.</h2>
-          <p>Buat sesi untuk kelas Anda, atau masuk dengan kode dari dosen.</p>
+          <h2>Ruang diskusi</h2>
           <form id="create-form">
-            <label for="title">BUAT SESI <span>UNTUK DOSEN</span></label
+            <label for="title">Buat sesi <span>Untuk dosen</span></label
             ><input
               id="title"
               name="title"
@@ -48,12 +60,12 @@
               placeholder="Nama kelas atau materi"
               autocomplete="off"
             /><button type="submit" class="primary">
-              Buat ruang diskusi <span>↗</span>
+              Buat ruang diskusi
             </button>
           </form>
-          <div class="divider"><span>SUDAH PUNYA KODE?</span></div>
+          <div class="divider" aria-hidden="true"></div>
           <form id="join-form">
-            <label for="code">GABUNG ANONIM <span>UNTUK MAHASISWA</span></label>
+            <label for="code">Gabung anonim <span>Untuk mahasiswa</span></label>
             <div class="join-row">
               <input
                 id="code"
@@ -67,12 +79,9 @@
                 autocapitalize="characters"
                 aria-label="Kode sesi enam karakter"
               /><button type="submit" class="dark">
-                Gabung <span>→</span>
+                Gabung
               </button>
             </div>
-            <p class="form-note">
-              Tidak perlu nama. Pertanyaan Anda yang berarti.
-            </p>
           </form>
         </div>
       </section>
@@ -81,14 +90,15 @@
           <div>
             <p class="eyebrow" id="role-label"></p>
             <h1 id="session-title"></h1>
-            <p class="room-subtitle">Tempat semua pertanyaan mendapat ruang.</p>
           </div>
-          <a href="/" class="text-link">Kembali ke beranda ↗</a>
+          <a href="/" class="primary room-home">Kembali ke beranda</a>
         </div>
         <div class="room-grid">
           <aside class="session-aside">
-            <p class="eyebrow">KODE SESI</p>
-            <strong id="session-code" class="session-code"></strong>
+            <div id="session-code-panel" hidden>
+              <p class="eyebrow">KODE SESI</p>
+              <strong id="session-code" class="session-code"></strong>
+            </div>
             <p id="participant-count" class="form-note"></p>
             <div id="manager-tools" hidden>
               <div class="qr-wrap">
@@ -100,7 +110,7 @@
                 />
               </div>
               <p class="form-note">
-                Pindai untuk bergabung. Gunakan jaringan Wi-Fi yang sama.
+                Pindai untuk langsung masuk. Gunakan jaringan Wi-Fi yang sama.
               </p>
               <button id="copy-join" class="outline" type="button">
                 Salin tautan peserta ↗
@@ -116,13 +126,10 @@
                 </button>
               </div>
             </div>
-            <p id="anonymous-note" class="form-note" hidden>
-              Anda bergabung secara anonim. Akses tersimpan di browser ini.
-            </p>
           </aside>
           <div class="discussion">
             <form id="topic-form" class="topic-composer">
-              <label for="topic">APA YANG INGIN ANDA BAHAS?</label
+              <label for="topic">Apa yang ingin Anda bahas?</label
               ><textarea
                 id="topic"
                 name="content"
@@ -134,23 +141,15 @@
               <div class="composer-bottom">
                 <span id="char-count">0 / 1000</span
                 ><button class="primary" type="submit">
-                  Tambahkan topik <span>↗</span>
+                  Tambahkan topik
                 </button>
               </div>
             </form>
-            <div class="list-heading">
-              <h2>Catatan kelas <span id="topic-count">00</span></h2>
-              <button id="refresh" class="text-link" type="button">
-                Muat ulang ↻
-              </button>
-            </div>
-            <p class="form-note refresh-note">
-              Muat ulang untuk melihat topik baru dari peserta lain.
-            </p>
+            <h2 class="list-heading">Catatan kelas</h2>
+            <p id="realtime-status" class="form-note" role="status"></p>
             <div id="topic-list"></div>
             <div id="empty" class="empty">
-              <span aria-hidden="true">↗</span>
-              <h3>Pertanyaan pertama membuka jalan.</h3>
+              <h3>Belum ada topik</h3>
               <p>Mulai dengan satu hal yang ingin Anda pahami.</p>
             </div>
           </div>
@@ -165,8 +164,11 @@
       ></div>
     </main>
     <footer>
-      <span>CONFUSEMAP / BELAJAR BERSAMA</span
-      ><span>Rasa ingin tahu selalu punya tempat. ↗</span>
+      <a class="brand footer-brand" href="/">
+        <img class="brand-mark" src="/logo.webp" width="28" height="28" alt="" />
+        TanyaJawab
+      </a>
+      <span>Belajar bersama</span>
     </footer>
   </body>
 </html>

@@ -1,5 +1,12 @@
 const $ = (id) => document.getElementById(id);
 let activeCode, token, managerToken, sessionInfo, qrObjectUrl, noticeTimer;
+const voteLabels = {
+  bingung: "Bingung",
+  ingin_dibahas: "Ingin dibahas",
+  paham: "Paham",
+};
+const pendingVotes = new Set();
+let refreshPromise, refreshPending;
 function notify(message, error = false) {
   clearTimeout(noticeTimer);
   $("feedback").textContent = message;
@@ -105,16 +112,14 @@ $("topic").addEventListener("input", () => {
   $("char-count").textContent = `${$("topic").value.length} / 1000`;
 });
 function renderTopics(topics) {
-  $("topic-list").replaceChildren();
-  $("topic-count").textContent = String(topics.length).padStart(2, "0");
+  const list = $("topic-list");
+  const focus = document.activeElement?.dataset;
+  const cards = document.createDocumentFragment();
+  let nextFocus;
   $("empty").hidden = topics.length > 0;
   topics.forEach((topic, index) => {
     const card = document.createElement("article");
     card.className = "topic-card";
-    const number = document.createElement("span");
-    number.className = "topic-number";
-    number.textContent = String(index + 1).padStart(2, "0");
-    const content = document.createElement("div");
     const body = document.createElement("p");
     body.className = "topic-content";
     body.textContent = topic.content;
@@ -135,12 +140,50 @@ function renderTopics(topics) {
         }),
       ),
     );
-    content.append(body, meta);
-    card.append(number, content);
-    $("topic-list").append(card);
+    card.append(body, meta);
+    if (topic.poll) {
+      const poll = document.createElement("div");
+      poll.className = "topic-poll";
+      poll.setAttribute("role", "group");
+      poll.setAttribute("aria-label", `Polling topik ${index + 1}`);
+      for (const [kind, label] of Object.entries(voteLabels)) {
+        const option = document.createElement(topic.poll.canVote ? "button" : "span");
+        option.className = "poll-option";
+        option.textContent = `${label} · ${topic.poll.counts[kind]}`;
+        if (topic.poll.canVote) {
+          option.type = "button";
+          option.dataset.voteTopic = topic.id;
+          option.dataset.voteKind = kind;
+          option.setAttribute("aria-pressed", String(topic.poll.choice === kind));
+          option.addEventListener("click", () => vote(topic.id, kind));
+          if (focus?.voteTopic === topic.id && focus.voteKind === kind)
+            nextFocus = option;
+        }
+        poll.append(option);
+      }
+      card.append(poll);
+    }
+    cards.append(card);
   });
+  list.replaceChildren(cards);
+  nextFocus?.focus({ preventScroll: true });
 }
-async function refresh() {
+async function vote(topicId, kind) {
+  if (pendingVotes.has(topicId)) return;
+  pendingVotes.add(topicId);
+  try {
+    await api(`/api/sessions/${activeCode}/topics/${topicId}/vote`, {
+      method: "POST",
+      body: JSON.stringify({ kind }),
+    });
+    await refresh();
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    pendingVotes.delete(topicId);
+  }
+}
+async function loadSession() {
   const [info, data] = await Promise.all([
     api(`/api/sessions/${activeCode}`),
     api(`/api/sessions/${activeCode}/topics`),
@@ -149,6 +192,51 @@ async function refresh() {
   $("participant-count").textContent =
     `${info.participantCount} peserta anonim bergabung`;
   renderTopics(data.topics);
+}
+function refresh() {
+  refreshPending = true;
+  refreshPromise ??= (async () => {
+    try {
+      while (refreshPending) {
+        refreshPending = false;
+        await loadSession();
+      }
+    } finally {
+      refreshPromise = undefined;
+    }
+  })();
+  return refreshPromise;
+}
+function connectRealtime() {
+  const status = $("realtime-status");
+  if (!window.io) {
+    status.textContent = "Pembaruan langsung tidak tersedia.";
+    return;
+  }
+  const socket = window.io({
+    auth: { code: activeCode, token },
+    transports: ["websocket"],
+  });
+  const sync = async () => {
+    try {
+      await refresh();
+      if (socket.connected && status.textContent) status.textContent = "";
+    } catch {
+      status.textContent = "Sinkronisasi tertunda.";
+    }
+  };
+  socket.on("connect", sync);
+  socket.on("session:changed", sync);
+  socket.on("disconnect", () => {
+    status.textContent = socket.active
+      ? "Menghubungkan kembali…"
+      : "Pembaruan langsung terputus.";
+  });
+  socket.on("connect_error", () => {
+    status.textContent = socket.active
+      ? "Belum terhubung. Mencoba kembali…"
+      : "Pembaruan langsung tidak tersedia.";
+  });
 }
 $("topic-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -162,17 +250,6 @@ $("topic-form").addEventListener("submit", (event) => {
     notify("Topik tersimpan.");
     await refresh();
   });
-});
-$("refresh").addEventListener("click", async () => {
-  $("refresh").disabled = true;
-  try {
-    await refresh();
-    notify("Catatan kelas sudah diperbarui.");
-  } catch (error) {
-    notify(error.message, true);
-  } finally {
-    $("refresh").disabled = false;
-  }
 });
 async function copy(value, success) {
   try {
@@ -191,14 +268,32 @@ $("copy-manager").addEventListener("click", () =>
     "Tautan rahasia disalin. Simpan untuk Anda sendiri.",
   ),
 );
+function initHomePhotos() {
+  const home = $("home");
+  const slides = document.querySelectorAll(".home-photo-slide");
+  let activeSlide = 0;
+
+  setInterval(() => {
+    if (document.hidden || home.hidden) return;
+    slides[activeSlide].setAttribute("aria-hidden", "true");
+    activeSlide = (activeSlide + 1) % slides.length;
+    slides[activeSlide].removeAttribute("aria-hidden");
+  }, 5000);
+}
+
 async function init() {
   const route = /^\/(join|session)\/([A-Za-z2-9]{6})$/.exec(location.pathname);
   if (!route) return;
   activeCode = route[2].toUpperCase();
   if (route[1] === "join") {
+    const form = $("join-form");
     $("code").value = activeCode;
-    $("join-form").scrollIntoView({ block: "center" });
+    form.scrollIntoView({ block: "center" });
     $("code").focus({ preventScroll: true });
+    if (new URLSearchParams(location.search).get("via") === "qr") {
+      history.replaceState(null, "", location.pathname);
+      form.requestSubmit();
+    }
     return;
   }
   const fragment = new URLSearchParams(location.hash.slice(1));
@@ -236,15 +331,16 @@ async function init() {
     $("home").hidden = true;
     $("room").hidden = false;
     $("session-title").textContent = sessionInfo.title;
-    $("session-code").textContent = activeCode;
-    document.title = `${sessionInfo.title} — ConfuseMap`;
+    document.title = `${sessionInfo.title} — TanyaJawab`;
     const isManager = sessionInfo.role === "dosen";
     $("role-label").textContent = isManager
       ? "RUANG DOSEN / PENGELOLA SESI"
       : "RUANG MAHASISWA / ANONIM";
     $("manager-tools").hidden = !isManager;
-    $("anonymous-note").hidden = isManager;
+    $("session-code-panel").hidden = !isManager;
+    connectRealtime();
     if (isManager) {
+      $("session-code").textContent = activeCode;
       const response = await fetch(`/api/sessions/${activeCode}/qr`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -268,4 +364,5 @@ async function init() {
     notify(error.message, true);
   }
 }
+initHomePhotos();
 init();

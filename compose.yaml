@@ -1,3 +1,5 @@
+name: tanyajawab
+
 services:
   web:
     build: .
@@ -35,3 +37,5 @@ services:
       retries: 30
 volumes:
   db_data:
+    external: true
+    name: ${DB_VOLUME:-confusemap_db_data}

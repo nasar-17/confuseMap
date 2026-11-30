@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS topics (
     REFERENCES participants(id, session_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
--- Struktur P15 saja, belum ada API respons pada P14.
+-- Satu suara per peserta dan topik.
 CREATE TABLE IF NOT EXISTS responses (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   session_id BIGINT UNSIGNED NOT NULL,

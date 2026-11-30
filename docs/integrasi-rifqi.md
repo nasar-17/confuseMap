@@ -12,7 +12,7 @@ Gunakan node:22-alpine dan mysql:8.4 seperti main. Jangan mengganti image per an
 
 Browser dosen juga sebaiknya membuka origin IP yang sama agar penyimpanan token konsisten. Perangkat peserta harus berada di jaringan yang sama; akses masuk TCP 8080 pada firewall dan isolasi klien Wi-Fi perlu diperiksa oleh tim saat demo. Port MySQL tidak dipublikasikan ke host.
 
-## Kontrak HTTP P14
+## Kontrak HTTP
 
 Semua request dan response API memakai JSON kecuali QR PNG. Error: {"error":"pesan"}. Request terlindungi memakai Authorization: Bearer TOKEN. Role berasal dari token di server, bukan field dari browser.
 
@@ -22,9 +22,10 @@ Semua request dan response API memakai JSON kecuali QR PNG. Error: {"error":"pes
 | POST   | /api/sessions              | Publik, body title (1–120 karakter setelah trim). 201: code, title, managerToken, managerUrl, joinUrl |
 | POST   | /api/sessions/:code/join   | Publik, body {}. 201: code, title, participantToken                                                   |
 | GET    | /api/sessions/:code        | Kedua token. code, title, createdAt, role, participantCount, joinUrl                                  |
-| GET    | /api/sessions/:code/topics | Kedua token. {topics:[{id,content,authorRole,createdAt}]}                                             |
+| GET    | /api/sessions/:code/topics | Kedua token. Setiap topik memuat id, content, authorRole, createdAt, dan poll berisi counts, choice, canVote. |
 | POST   | /api/sessions/:code/topics | Kedua token, body content (1–1000 karakter setelah trim). 201: id, content, authorRole                |
-| GET    | /api/sessions/:code/qr     | Hanya pengelola, image/png. QR berisi URL publik /join/CODE tanpa token                               |
+| POST   | /api/sessions/:code/topics/:topicId/vote | Peserta anonim, body kind. 200: {choice}. Mengganti suara sebelumnya pada topik yang sama. |
+| GET    | /api/sessions/:code/qr     | Hanya pengelola, image/png. QR berisi URL publik /join/CODE?via=qr tanpa token                        |
 
 Kode enam karakter memakai A–Z dan 2–9; generator menghindari I dan O. Status error: 400 input, 401 token tidak ada/format salah, 403 token bukan milik sesi/role salah, 404 sesi/endpoint tidak ada, 413 body terlalu besar, 429 batas request, 500/503 gangguan layanan. ID bertipe string untuk mencegah kehilangan presisi BIGINT. POST dibatasi 120 per IP per menit pada satu proses demo; evaluasi ulang saat integrasi kelas besar atau replikasi.
 
@@ -34,17 +35,17 @@ Token acak 32 byte diberikan sekali pada create/join. MySQL hanya menyimpan SHA-
 
 Tidak ada users, akun, login, nama peserta, atau token yang dikirim melalui daftar topik. Isi topik dirender dengan textContent. Jangan menambahkan token ke log, QR atau payload broadcast. manager_token_hash juga tidak boleh dikirim ke klien. HTTPS dan kebijakan operasional deployment diselesaikan pada tahap deployment tim.
 
-Halaman: / untuk buat/gabung, /join/CODE untuk kode terisi, /session/CODE untuk dosen/mahasiswa berdasarkan token. CSS responsif, tanpa framework. Tombol Muat ulang memanggil API hanya saat diklik; tidak ada interval polling, Socket.IO server, koneksi WebSocket, atau respons mahasiswa P15.
+Halaman: / untuk buat/gabung, /join/CODE untuk kode terisi, /session/CODE untuk dosen/mahasiswa berdasarkan token. CSS responsif, tanpa framework.
 
 ## Skema dan integrasi P15
 
 Skema ada di database/schema.sql. Empat tabel InnoDB: sessions, participants, topics, responses. sessions menyimpan kode unik dan hash token pengelola. participants memiliki session_id dan hash token unik. topics memiliki session_id, content, author_role (dosen/mahasiswa) dan participant_id nullable hanya untuk dosen. Urutan topik saat ini berdasarkan created_at lalu id, tanpa prioritas.
 
-responses hanya struktur, belum digunakan aplikasi: session_id, participant_id, topic_id, kind dengan nilai bingung / ingin_dibahas / paham. Unik (participant_id, topic_id) membatasi satu respons per peserta/topik. Foreign key komposit memastikan peserta dan topik berasal dari sesi yang sama. Fixture pengujian constraint di-rollback; tidak ada endpoint atau antarmuka untuk mengirim respons. Status topik belum diimplementasikan; tambahkan migrasi eksplisit pada P15 bila diperlukan.
+responses menyimpan polling suara dengan nilai bingung / ingin_dibahas / paham. Unik (participant_id, topic_id) membatasi satu suara per peserta/topik. Foreign key komposit memastikan peserta dan topik berasal dari sesi yang sama. Peserta anonim dapat memilih pada topik dosen dan mahasiswa lain. Rekap tersedia untuk semua anggota sesi. API hanya mengembalikan pilihan pribadi untuk token peserta yang membuat pilihan.
 
 MySQL init mount hanya berjalan pada volume baru. Untuk volume fondasi yang sudah ada, server menjalankan CREATE TABLE IF NOT EXISTS saat startup secara berurutan. Ini hanya bootstrap idempoten, bukan sistem migrasi. Perubahan kolom setelah P14 harus memakai migrasi terkontrol; jangan menghapus volume untuk memperbarui skema berisi data.
 
-Socket.IO 4 sudah dikunci pada package-lock.json tetapi belum diimpor/dijalankan. Saat P15, gunakan transport ['websocket'] pada server dan klien, tanpa fallback polling. Gunakan HTTP server yang sama dan attach Socket.IO; jangan membuka listener kedua. Terapkan otorisasi setara authorize di server.js pada handshake, dan pisahkan room per sesi. Broadcast hanya setelah transaksi MySQL sukses. Nama event, mekanisme snapshot/reconnect, API respons dan rumus prioritas disepakati pada P15; belum ada kontrak event yang aktif.
+Socket.IO 4 memakai server dan port HTTP yang sama dengan transport WebSocket. Klien mengirim {code, token} di auth handshake dan server membatasi room berdasarkan sesi yang terverifikasi. Event `session:changed` tanpa payload dikirim setelah perubahan tersimpan di MySQL. Klien menarik data sesi dan topik saat menerima event, saat koneksi pertama, dan saat tersambung kembali.
 
 ## Menjalankan pemeriksaan P14
 

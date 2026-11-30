@@ -22,19 +22,31 @@ const mysql = require("mysql2/promise");
     sessions.reverse();
     assert.match(sessions[0].manager_token_hash, /^[a-f0-9]{64}$/);
     const [participants] = await db.query(
-      "SELECT * FROM participants WHERE session_id = ?",
+      "SELECT * FROM participants WHERE session_id = ? ORDER BY id",
       [sessions[0].id],
     );
     const [topics] = await db.query(
-      "SELECT * FROM topics WHERE session_id = ?",
+      "SELECT * FROM topics WHERE session_id = ? ORDER BY id",
       [sessions[0].id],
     );
-    assert.equal(participants.length, 1);
+    assert.equal(participants.length, 2);
     assert.equal(topics.length, 2);
+    const readVotes = async () => {
+      const [rows] = await db.query(
+        "SELECT participant_id, topic_id, kind FROM responses WHERE session_id = ? ORDER BY topic_id",
+        [sessions[0].id],
+      );
+      return rows;
+    };
+    const savedVotes = await readVotes();
+    assert.deepEqual(savedVotes, [
+      { participant_id: participants[0].id, topic_id: topics[0].id, kind: "paham" },
+      { participant_id: participants[1].id, topic_id: topics[1].id, kind: "ingin_dibahas" },
+    ]);
     await db.beginTransaction();
     await db.query(
       "INSERT INTO responses (session_id, participant_id, topic_id, kind) VALUES (?, ?, ?, ?)",
-      [sessions[0].id, participants[0].id, topics[0].id, "bingung"],
+      [sessions[0].id, participants[1].id, topics[0].id, "bingung"],
     );
     await assert.rejects(
       db.query(
@@ -58,8 +70,7 @@ const mysql = require("mysql2/promise");
       { code: "ER_CHECK_CONSTRAINT_VIOLATED" },
     );
     await db.rollback();
-    const [responses] = await db.query("SELECT COUNT(*) AS n FROM responses");
-    assert.equal(responses[0].n, 0);
+    assert.deepEqual(await readVotes(), savedVotes);
     console.log(
       "Database passed: four tables, hashed tokens, saved topics, unique response, cross-session FK, author constraint. Response fixtures rolled back.",
     );
