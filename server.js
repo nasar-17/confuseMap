@@ -2,10 +2,18 @@ const express = require("express");
 const mysql = require("mysql2/promise");
 const QRCode = require("qrcode");
 const { Server } = require("socket.io");
-const { randomBytes, randomInt, createHash } = require("node:crypto");
-const { readFile } = require("node:fs/promises");
+const {
+  randomBytes,
+  randomInt,
+  createHash,
+  createHmac,
+  timingSafeEqual,
+} = require("node:crypto");
+const { readFile, writeFile, unlink, mkdir } = require("node:fs/promises");
 const { createServer } = require("node:http");
 const path = require("node:path");
+const multer = require("multer");
+const { imageSize } = require("image-size");
 const app = express();
 const server = createServer(app);
 const io = new Server(server, { transports: ["websocket"], maxHttpBufferSize: 8192 });
@@ -36,6 +44,77 @@ if (
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const secret = () => randomBytes(32).toString("hex");
 const fail = (status, message) => Object.assign(new Error(message), { status });
+const uploadDir = process.env.UPLOAD_DIR || path.join(__dirname, "uploads");
+const maxImageBytes = 5 * 1024 * 1024;
+const imageUrlTtl = 12 * 60 * 60 * 1000;
+const imageUrlBucket = 60 * 60 * 1000;
+const imageKey = randomBytes(32);
+const imageTypes = [
+  {
+    mime: "image/jpeg",
+    ext: "jpg",
+    valid: (buffer) =>
+      buffer.length > 3 &&
+      buffer[0] === 0xff &&
+      buffer[1] === 0xd8 &&
+      buffer[2] === 0xff,
+  },
+  {
+    mime: "image/png",
+    ext: "png",
+    valid: (buffer) =>
+      buffer.length > 33 &&
+      buffer.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) &&
+      buffer.toString("ascii", 12, 16) === "IHDR",
+  },
+  {
+    mime: "image/webp",
+    ext: "webp",
+    valid: (buffer) =>
+      buffer.length > 12 &&
+      buffer.toString("ascii", 0, 4) === "RIFF" &&
+      buffer.toString("ascii", 8, 12) === "WEBP",
+  },
+];
+function detectImage(buffer) {
+  const type = imageTypes.find((candidate) => candidate.valid(buffer));
+  if (!type) throw fail(400, "Format gambar harus JPG, PNG, atau WebP.");
+  let dimensions;
+  try {
+    dimensions = imageSize(buffer);
+  } catch {
+    throw fail(400, "Isi gambar tidak valid.");
+  }
+  if (dimensions.type !== type.ext)
+    throw fail(400, "Format gambar harus JPG, PNG, atau WebP.");
+  if (
+    !dimensions.width ||
+    !dimensions.height ||
+    dimensions.width > 10000 ||
+    dimensions.height > 10000
+  )
+    throw fail(400, "Dimensi gambar maksimal 10000 × 10000 piksel.");
+  return type;
+}
+const imageSign = (sessionCode, imageId, expires) =>
+  createHmac("sha256", imageKey)
+    .update(`${sessionCode}:${imageId}:${expires}`)
+    .digest("hex");
+function imageUrl(sessionCode, imageId) {
+  const expires =
+    Math.ceil((Date.now() + imageUrlTtl) / imageUrlBucket) * imageUrlBucket;
+  const signature = imageSign(sessionCode, imageId, expires);
+  return `/api/sessions/${sessionCode}/attachments/${imageId}?exp=${expires}&sig=${signature}`;
+}
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: maxImageBytes, files: 1, fields: 10, fieldSize: 8192 },
+}).single("image");
+function parseTopicBody(req, res, next) {
+  if ((req.get("content-type") || "").startsWith("multipart/form-data"))
+    return upload(req, res, next);
+  next();
+}
 function text(value, max, label) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max)
     throw fail(400, `${label} wajib diisi, maksimal ${max} karakter.`);
@@ -202,38 +281,156 @@ app.get("/api/sessions/:code/topics", authorize, async (req, res) => {
   const participantId = req.actor.participantId;
   const [rows] = await pool.execute(
     `SELECT t.id, t.content, t.author_role AS authorRole, t.created_at AS createdAt,
-       t.participant_id AS authorId,
        COUNT(CASE WHEN r.kind = 'bingung' THEN 1 END) AS bingung,
        COUNT(CASE WHEN r.kind = 'ingin_dibahas' THEN 1 END) AS ingin_dibahas,
        COUNT(CASE WHEN r.kind = 'paham' THEN 1 END) AS paham,
-       MAX(CASE WHEN r.participant_id = CAST(? AS UNSIGNED) THEN r.kind END) AS choice
+       MAX(CASE WHEN r.participant_id = CAST(? AS UNSIGNED) THEN r.kind END) AS choice,
+       a.id AS imageId, a.mime_type AS imageMime, a.size AS imageSize,
+       a.original_name AS imageName
      FROM topics t
      LEFT JOIN responses r ON r.topic_id = t.id AND r.session_id = t.session_id
+     LEFT JOIN attachments a ON a.topic_id = t.id AND a.session_id = t.session_id
      WHERE t.session_id = ?
-     GROUP BY t.id
+     GROUP BY t.id, a.id
      ORDER BY t.created_at, t.id`,
     [participantId, req.session.id],
   );
-  const topics = rows.map(({ authorId, bingung, ingin_dibahas, paham, choice, ...topic }) => ({
-    ...topic,
-    poll: {
-      counts: { bingung: Number(bingung), ingin_dibahas: Number(ingin_dibahas), paham: Number(paham) },
-      choice,
-      canVote: participantId !== null && authorId !== participantId,
-    },
-  }));
+  const topics = rows.map(
+    ({ bingung, ingin_dibahas, paham, choice, imageId, imageMime, imageSize, imageName, ...topic }) => ({
+      ...topic,
+      image: imageId
+        ? {
+            id: String(imageId),
+            url: imageUrl(req.session.code, String(imageId)),
+            mime: imageMime,
+            size: Number(imageSize),
+            name: imageName,
+          }
+        : null,
+      poll: {
+        counts: { bingung: Number(bingung), ingin_dibahas: Number(ingin_dibahas), paham: Number(paham) },
+        choice,
+        canVote: participantId !== null,
+      },
+    }),
+  );
   res.json({ topics });
 });
-app.post("/api/sessions/:code/topics", authorize, async (req, res) => {
-  const content = text(req.body?.content, 1000, "Topik");
-  const [result] = await pool.execute(
-    "INSERT INTO topics (session_id, participant_id, author_role, content) VALUES (?, ?, ?, ?)",
-    [req.session.id, req.actor.participantId, req.actor.role, content],
+app.get("/api/sessions/:code/attachments/:imageId", async (req, res) => {
+  const sessionCode = code(req.params.code);
+  const { imageId } = req.params;
+  if (!/^[1-9]\d{0,19}$/.test(imageId))
+    throw fail(404, "Gambar tidak ditemukan.");
+  const expires = Number(req.query.exp);
+  const signature = String(req.query.sig || "");
+  if (
+    !Number.isSafeInteger(expires) ||
+    expires < Date.now() ||
+    !/^[a-f0-9]{64}$/.test(signature)
+  )
+    throw fail(403, "Tautan gambar tidak valid atau sudah kedaluwarsa.");
+  const expected = imageSign(sessionCode, imageId, expires);
+  if (
+    !timingSafeEqual(
+      Buffer.from(signature, "hex"),
+      Buffer.from(expected, "hex"),
+    )
+  )
+    throw fail(403, "Tautan gambar tidak valid atau sudah kedaluwarsa.");
+  const [rows] = await pool.execute(
+    `SELECT a.stored_name, a.mime_type FROM attachments a
+     JOIN sessions s ON s.id = a.session_id
+     WHERE a.id = CAST(? AS UNSIGNED) AND s.code = ?`,
+    [imageId, sessionCode],
   );
-  io.to(sessionRoom(req.session.id)).emit("session:changed");
-  res
-    .status(201)
-    .json({ id: String(result.insertId), content, authorRole: req.actor.role });
+  if (!rows.length) throw fail(404, "Gambar tidak ditemukan.");
+  const { stored_name: storedName, mime_type: mimeType } = rows[0];
+  if (!/^[a-f0-9]{32}\.(?:jpg|png|webp)$/.test(storedName))
+    throw fail(404, "Gambar tidak ditemukan.");
+  res.set({
+    "Cache-Control": "private, max-age=3600",
+    "Content-Disposition": `inline; filename="${storedName}"`,
+  });
+  res.type(mimeType);
+  res.sendFile(path.join(uploadDir, storedName), (error) => {
+    if (error && !res.headersSent)
+      res.status(404).json({ error: "Gambar tidak ditemukan." });
+  });
+});
+app.post("/api/sessions/:code/topics", authorize, parseTopicBody, async (req, res) => {
+  const content = text(req.body?.content, 1000, "Topik");
+  let image = null;
+  let storedPath = null;
+  if (req.file) {
+    const type = detectImage(req.file.buffer);
+    const storedName = `${randomBytes(16).toString("hex")}.${type.ext}`;
+    const originalName =
+      path
+        .basename(req.file.originalname || "")
+        .replace(/[^\w.\- ]+/g, "_")
+        .slice(0, 120) || `gambar.${type.ext}`;
+    storedPath = path.join(uploadDir, storedName);
+    await writeFile(storedPath, req.file.buffer, { flag: "wx" });
+    image = {
+      storedName,
+      originalName,
+      mime: type.mime,
+      size: req.file.size,
+    };
+  }
+  let committed = false;
+  let topicId;
+  let savedImage = null;
+  try {
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [result] = await connection.execute(
+        "INSERT INTO topics (session_id, participant_id, author_role, content) VALUES (?, ?, ?, ?)",
+        [req.session.id, req.actor.participantId, req.actor.role, content],
+      );
+      topicId = result.insertId;
+      if (image) {
+        const [saved] = await connection.execute(
+          `INSERT INTO attachments
+             (session_id, topic_id, original_name, stored_name, mime_type, size)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            req.session.id,
+            topicId,
+            image.originalName,
+            image.storedName,
+            image.mime,
+            image.size,
+          ],
+        );
+        savedImage = {
+          id: String(saved.insertId),
+          url: imageUrl(req.session.code, String(saved.insertId)),
+          mime: image.mime,
+          size: image.size,
+          name: image.originalName,
+        };
+      }
+      await connection.commit();
+      committed = true;
+    } catch (error) {
+      if (!committed) await connection.rollback().catch(() => {});
+      throw error;
+    } finally {
+      connection.release();
+    }
+    io.to(sessionRoom(req.session.id)).emit("session:changed");
+    res.status(201).json({
+      id: String(topicId),
+      content,
+      authorRole: req.actor.role,
+      image: savedImage,
+    });
+  } catch (error) {
+    if (storedPath && !committed) await unlink(storedPath).catch(() => {});
+    throw error;
+  }
 });
 app.post("/api/sessions/:code/topics/:topicId/vote", authorize, async (req, res) => {
   const participantId = req.actor.participantId;
@@ -245,12 +442,10 @@ app.post("/api/sessions/:code/topics/:topicId/vote", authorize, async (req, res)
   if (!pollChoices.includes(kind)) throw fail(400, "Pilihan polling tidak valid.");
 
   const [topics] = await pool.execute(
-    "SELECT participant_id FROM topics WHERE id = CAST(? AS UNSIGNED) AND session_id = ?",
+    "SELECT id FROM topics WHERE id = CAST(? AS UNSIGNED) AND session_id = ?",
     [topicId, req.session.id],
   );
   if (!topics.length) throw fail(404, "Topik tidak ditemukan pada sesi ini.");
-  if (topics[0].participant_id === participantId)
-    throw fail(403, "Anda tidak dapat memilih pada topik Anda sendiri.");
 
   await pool.execute(
     `INSERT INTO responses (session_id, participant_id, topic_id, kind)
@@ -270,17 +465,25 @@ app.get(["/", "/join/:code", "/session/:code"], (req, res) =>
 app.use((req, res) => res.status(404).send("Halaman tidak ditemukan."));
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
-  const status =
-    error.type === "entity.parse.failed" ? 400 : error.status || 500;
-  if (status >= 500) console.error("Request failed:", error.code || error.name);
-  res.status(status).json({
-    error:
-      status >= 500
-        ? "Layanan belum tersedia. Silakan coba kembali."
-        : status === 400 && error.type === "entity.parse.failed"
-          ? "JSON tidak valid."
-          : error.message,
-  });
+  let status = error.type === "entity.parse.failed" ? 400 : error.status || 500;
+  let message;
+  if (error instanceof multer.MulterError) {
+    status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    message =
+      error.code === "LIMIT_FILE_SIZE"
+        ? "Ukuran gambar maksimal 5 MB."
+        : error.code === "LIMIT_UNEXPECTED_FILE"
+          ? "Hanya satu gambar per topik."
+          : "Unggahan gambar tidak valid.";
+  } else if (status >= 500) {
+    console.error("Request failed:", error.code || error.name);
+    message = "Layanan belum tersedia. Silakan coba kembali.";
+  } else if (status === 400 && error.type === "entity.parse.failed") {
+    message = "JSON tidak valid.";
+  } else {
+    message = error.message;
+  }
+  res.status(status).json({ error: message });
 });
 async function start() {
   // Idempoten: volume fondasi telah ada sebelum schema P14 ditambahkan.
@@ -295,9 +498,20 @@ async function start() {
       .map((s) => s.trim())
       .filter(Boolean))
       await connection.query(statement);
+    // Migrasi sempit -> lebar untuk volume yang dibuat sebelum WebP didukung.
+    const [[storedColumn]] = await connection.query(
+      `SELECT CHARACTER_MAXIMUM_LENGTH AS length FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'attachments'
+         AND COLUMN_NAME = 'stored_name'`,
+    );
+    if (storedColumn && Number(storedColumn.length) < 64)
+      await connection.query(
+        "ALTER TABLE attachments MODIFY stored_name CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+      );
   } finally {
     connection.release();
   }
+  await mkdir(uploadDir, { recursive: true });
   server.listen(Number(process.env.PORT || 3000), "0.0.0.0", () =>
     console.log("TanyaJawab listening on 0.0.0.0:3000"),
   );

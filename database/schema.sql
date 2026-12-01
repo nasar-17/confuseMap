@@ -32,6 +32,23 @@ CREATE TABLE IF NOT EXISTS topics (
     REFERENCES participants(id, session_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- Satu gambar opsional per topik. File disimpan di Samba, bukan di MySQL.
+CREATE TABLE IF NOT EXISTS attachments (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  session_id BIGINT UNSIGNED NOT NULL,
+  topic_id BIGINT UNSIGNED NOT NULL,
+  original_name VARCHAR(120) NOT NULL,
+  stored_name CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+  mime_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  size INT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY one_image_per_topic (topic_id),
+  KEY attachment_session (session_id),
+  FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
+  FOREIGN KEY (topic_id, session_id)
+    REFERENCES topics(id, session_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- Satu suara per peserta dan topik.
 CREATE TABLE IF NOT EXISTS responses (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

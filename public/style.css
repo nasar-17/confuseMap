@@ -301,6 +301,113 @@ textarea { display: block; resize: vertical; min-height: 7rem; }
 }
 .composer-bottom { margin-top: .75rem; }
 .composer-bottom > span { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+
+.composer-attach {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem .75rem;
+  margin-top: .75rem;
+  padding-top: .75rem;
+  border-top: 1px dashed var(--line);
+}
+#topic-image {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+#topic-image:focus-visible + .file-picker {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.file-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .5rem .75rem;
+  border: 1px dashed var(--field-line);
+  border-radius: .625rem;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: .875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.file-picker:hover { background: #e7e0ff; }
+.file-picker small {
+  display: block;
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 500;
+}
+.composer-attach .form-note { margin: 0; overflow-wrap: anywhere; }
+.composer-attach .text-link { min-height: auto; }
+.image-preview { margin-top: .75rem; }
+.image-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 12rem;
+  border: 1px solid var(--line);
+  border-radius: .625rem;
+  object-fit: contain;
+}
+
+.topic-image { margin: .875rem 0 0; }
+.topic-image-button {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: .625rem;
+  background: var(--paper);
+  cursor: zoom-in;
+}
+.topic-image-button img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 22rem;
+  object-fit: contain;
+}
+
+.image-viewer {
+  width: min(92vw, 64rem);
+  max-height: 92vh;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: .75rem;
+  background: #0f0c1d;
+  box-shadow: 0 30px 80px #0008;
+}
+.image-viewer::backdrop {
+  background: #100c1dcc;
+  backdrop-filter: blur(2px);
+}
+.image-viewer img {
+  display: block;
+  max-width: 100%;
+  max-height: 88vh;
+  margin: 0 auto;
+  object-fit: contain;
+}
+.image-viewer-close {
+  position: absolute;
+  top: .5rem;
+  right: .5rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffffeb;
+  color: var(--ink);
+  font-size: 1.5rem;
+  line-height: 1;
+}
 .list-heading { margin: 1.5rem 0 .875rem; font-size: 1.5rem; }
 #realtime-status { margin: 0 0 .875rem; }
 #realtime-status:empty { margin: 0; }

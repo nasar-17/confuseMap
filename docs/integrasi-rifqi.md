@@ -10,6 +10,8 @@ main berisi fondasi; rifqi-dev dibuat dari commit fondasi yang sama. Seluruh per
 
 Gunakan node:22-alpine dan mysql:8.4 seperti main. Jangan mengganti image per anggota. npm ci menggunakan package-lock.json. Buat .env dari .env.example dengan password lokal sendiri. Set PUBLIC_BASE_URL=http://IP_WIFI_LAPTOP:8080 sebelum docker compose up --build -d. Nilai harus berupa origin HTTP/HTTPS tanpa path, query, fragment atau kredensial. QR dan tautan peserta menggunakan origin ini, bukan Host header request. Perubahan .env memerlukan docker compose up -d untuk membuat ulang container web. IP DHCP dapat berubah; periksa ulang sebelum demo.
 
+Gambar topik disimpan pada volume `uploads_data` yang dipakai bersama oleh web dan service `samba`. Host dapat membuka share `uploads` memakai `SAMBA_USER`/`SAMBA_PASSWORD`; default host port 4450 agar tidak bentrok dengan SMB bawaan Windows, dan dapat diubah ke 445 bila bebas. Jangan memakai `docker compose down -v` karena volume gambar ikut terhapus.
+
 Browser dosen juga sebaiknya membuka origin IP yang sama agar penyimpanan token konsisten. Perangkat peserta harus berada di jaringan yang sama; akses masuk TCP 8080 pada firewall dan isolasi klien Wi-Fi perlu diperiksa oleh tim saat demo. Port MySQL tidak dipublikasikan ke host.
 
 ## Kontrak HTTP
@@ -23,8 +25,9 @@ Semua request dan response API memakai JSON kecuali QR PNG. Error: {"error":"pes
 | POST   | /api/sessions/:code/join   | Publik, body {}. 201: code, title, participantToken                                                   |
 | GET    | /api/sessions/:code        | Kedua token. code, title, createdAt, role, participantCount, joinUrl                                  |
 | GET    | /api/sessions/:code/topics | Kedua token. Setiap topik memuat id, content, authorRole, createdAt, dan poll berisi counts, choice, canVote. |
-| POST   | /api/sessions/:code/topics | Kedua token, body content (1–1000 karakter setelah trim). 201: id, content, authorRole                |
-| POST   | /api/sessions/:code/topics/:topicId/vote | Peserta anonim, body kind. 200: {choice}. Mengganti suara sebelumnya pada topik yang sama. |
+| POST   | /api/sessions/:code/topics | Kedua token, JSON `content` (1–1000 karakter setelah trim) **atau** multipart `content` + `image` opsional. 201: id, content, authorRole, image (null jika tanpa gambar) |
+| POST   | /api/sessions/:code/topics/:topicId/vote | Peserta anonim, body kind. 200: {choice}. Mengganti suara sebelumnya; peserta boleh memilih topiknya sendiri. |
+| GET    | /api/sessions/:code/attachments/:imageId | URL bertanda tangan (exp + sig) dari payload topik. image/png, image/jpeg, atau image/webp. Tidak memakai Bearer. |
 | GET    | /api/sessions/:code/qr     | Hanya pengelola, image/png. QR berisi URL publik /join/CODE?via=qr tanpa token                        |
 
 Kode enam karakter memakai A–Z dan 2–9; generator menghindari I dan O. Status error: 400 input, 401 token tidak ada/format salah, 403 token bukan milik sesi/role salah, 404 sesi/endpoint tidak ada, 413 body terlalu besar, 429 batas request, 500/503 gangguan layanan. ID bertipe string untuk mencegah kehilangan presisi BIGINT. POST dibatasi 120 per IP per menit pada satu proses demo; evaluasi ulang saat integrasi kelas besar atau replikasi.
@@ -39,9 +42,11 @@ Halaman: / untuk buat/gabung, /join/CODE untuk kode terisi, /session/CODE untuk 
 
 ## Skema dan integrasi P15
 
-Skema ada di database/schema.sql. Empat tabel InnoDB: sessions, participants, topics, responses. sessions menyimpan kode unik dan hash token pengelola. participants memiliki session_id dan hash token unik. topics memiliki session_id, content, author_role (dosen/mahasiswa) dan participant_id nullable hanya untuk dosen. Urutan topik saat ini berdasarkan created_at lalu id, tanpa prioritas.
+Skema ada di database/schema.sql. Lima tabel InnoDB: sessions, participants, topics, responses, attachments. sessions menyimpan kode unik dan hash token pengelola. participants memiliki session_id dan hash token unik. topics memiliki session_id, content, author_role (dosen/mahasiswa) dan participant_id nullable hanya untuk dosen. Urutan topik saat ini berdasarkan created_at lalu id, tanpa prioritas. attachments menyimpan satu referensi gambar per topik (UNIQUE topic_id), nama asli, nama file acak, MIME kanonik, dan ukuran; isi file berada di volume Samba, bukan MySQL.
 
-responses menyimpan polling suara dengan nilai bingung / ingin_dibahas / paham. Unik (participant_id, topic_id) membatasi satu suara per peserta/topik. Foreign key komposit memastikan peserta dan topik berasal dari sesi yang sama. Peserta anonim dapat memilih pada topik dosen dan mahasiswa lain. Rekap tersedia untuk semua anggota sesi. API hanya mengembalikan pilihan pribadi untuk token peserta yang membuat pilihan.
+responses menyimpan polling suara dengan nilai bingung / ingin_dibahas / paham. Unik (participant_id, topic_id) membatasi satu suara per peserta/topik. Foreign key komposit memastikan peserta dan topik berasal dari sesi yang sama. Peserta anonim dapat memilih pada topik dosen maupun topiknya sendiri. Rekap tersedia untuk semua anggota sesi. API hanya mengembalikan pilihan pribadi untuk token peserta yang membuat pilihan.
+
+Gambar topik bersifat opsional dan maksimal satu per topik. Server menerima multipart field `image` maksimal 5 MB, memeriksa signature, struktur, dan dimensi (maksimal 10000 × 10000 piksel) PNG, JPEG, atau WebP, lalu menyimpan file dengan nama acak di `UPLOAD_DIR` (volume `uploads_data`) sebelum menulis metadata. Format yang tidak cocok ditolak 400, berkas terlalu besar 413. Payload topik memuat `image: {id, url, mime, size, name}` atau `image: null`. URL memakai HMAC berumur 12 jam yang mengikat kode sesi dan ID gambar, sehingga hanya pembaca topik terautentikasi yang menerima tautan; endpoint gambar tidak menerima Bearer dan tidak dapat diakses tanpa signature yang sah. Cache gambar bersifat privat. Samba hanya menyajikan volume yang sama kepada host dengan kredensial admin; akses peserta tetap melalui HTTP.
 
 MySQL init mount hanya berjalan pada volume baru. Untuk volume fondasi yang sudah ada, server menjalankan CREATE TABLE IF NOT EXISTS saat startup secara berurutan. Ini hanya bootstrap idempoten, bukan sistem migrasi. Perubahan kolom setelah P14 harus memakai migrasi terkontrol; jangan menghapus volume untuk memperbarui skema berisi data.
 
