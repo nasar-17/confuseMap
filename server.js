@@ -14,6 +14,12 @@ const { createServer } = require("node:http");
 const path = require("node:path");
 const multer = require("multer");
 const { imageSize } = require("image-size");
+const {
+  apiLogger,
+  getRequestClient,
+  getSocketClient,
+  logEvent,
+} = require("./logger");
 const app = express();
 const server = createServer(app);
 const io = new Server(server, { transports: ["websocket"], maxHttpBufferSize: 8192 });
@@ -139,6 +145,7 @@ app.use((req, res, next) => {
   if (req.path.startsWith("/api/")) res.set("Cache-Control", "no-store");
   next();
 });
+app.use("/api", apiLogger);
 app.use(express.json({ limit: "8kb" }));
 // shortcut: limiter satu proses; gunakan penyimpanan bersama jika web direplikasi.
 const attempts = new Map();
@@ -184,6 +191,13 @@ app.post("/api/sessions", async (req, res) => {
         "INSERT INTO sessions (code, title, manager_token_hash) VALUES (?, ?, ?)",
         [sessionCode, title, hash(managerToken)],
       );
+      req.session = { code: sessionCode };
+      req.actor = { role: "dosen", participantId: null };
+      logEvent("info", "audit.session_create", {
+        sessionCode,
+        role: "dosen",
+        ...getRequestClient(req),
+      });
       return res.status(201).json({
         code: sessionCode,
         title,
@@ -210,10 +224,18 @@ async function getSession(value) {
 app.post("/api/sessions/:code/join", async (req, res) => {
   const session = await getSession(req.params.code);
   const participantToken = secret();
-  await pool.execute(
+  const [result] = await pool.execute(
     "INSERT INTO participants (session_id, token_hash) VALUES (?, ?)",
     [session.id, hash(participantToken)],
   );
+  req.session = session;
+  req.actor = { role: "mahasiswa", participantId: result.insertId };
+  logEvent("info", "audit.session_join", {
+    sessionCode: session.code,
+    role: "mahasiswa",
+    participantId: String(result.insertId),
+    ...getRequestClient(req),
+  });
   io.to(sessionRoom(session.id)).emit("session:changed");
   res
     .status(201)
@@ -244,16 +266,44 @@ async function authorize(req, res, next) {
   next();
 }
 io.use(async (socket, next) => {
+  const client = getSocketClient(socket);
   try {
     const { code: sessionCode, token } = socket.handshake.auth || {};
-    const { session } = await authenticate(sessionCode, token);
+    const { session, actor } = await authenticate(sessionCode, token);
     socket.data.sessionId = session.id;
+    socket.data.sessionCode = session.code;
+    socket.data.role = actor.role;
+    socket.data.participantId = actor.participantId
+      ? String(actor.participantId)
+      : null;
+    socket.data.client = client;
     next();
   } catch (error) {
+    logEvent("warn", "ws.auth_failed", {
+      ...client,
+      reason: error.code || error.message,
+    });
     next(new Error(error.status < 500 ? error.message : "Koneksi realtime belum tersedia."));
   }
 });
-io.on("connection", (socket) => socket.join(sessionRoom(socket.data.sessionId)));
+io.on("connection", (socket) => {
+  socket.join(sessionRoom(socket.data.sessionId));
+  logEvent("info", "ws.connect", {
+    sessionCode: socket.data.sessionCode,
+    role: socket.data.role,
+    participantId: socket.data.participantId,
+    ...socket.data.client,
+  });
+  socket.on("disconnect", (reason) => {
+    logEvent("info", "ws.disconnect", {
+      sessionCode: socket.data.sessionCode,
+      role: socket.data.role,
+      participantId: socket.data.participantId,
+      ip: socket.data.client.ip,
+      reason,
+    });
+  });
+});
 app.get("/api/sessions/:code", authorize, async (req, res) => {
   const [counts] = await pool.execute(
     "SELECT COUNT(*) AS total FROM participants WHERE session_id = ?",
@@ -419,6 +469,16 @@ app.post("/api/sessions/:code/topics", authorize, parseTopicBody, async (req, re
     } finally {
       connection.release();
     }
+    logEvent("info", "audit.topic_create", {
+      sessionCode: req.session.code,
+      topicId: String(topicId),
+      role: req.actor.role,
+      participantId: req.actor.participantId === null
+        ? null
+        : String(req.actor.participantId),
+      contentLength: content.length,
+      ...getRequestClient(req),
+    });
     io.to(sessionRoom(req.session.id)).emit("session:changed");
     res.status(201).json({
       id: String(topicId),
@@ -451,6 +511,14 @@ app.post("/api/sessions/:code/topics/:topicId/vote", authorize, async (req, res)
      VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE kind = ?`,
     [req.session.id, participantId, topicId, kind, kind],
   );
+  logEvent("info", "audit.vote_cast", {
+    sessionCode: req.session.code,
+    topicId: String(topicId),
+    role: "mahasiswa",
+    participantId: String(participantId),
+    kind,
+    ...getRequestClient(req),
+  });
   io.to(sessionRoom(req.session.id)).emit("session:changed");
   res.json({ choice: kind });
 });
@@ -475,7 +543,12 @@ app.use((error, req, res, next) => {
           ? "Hanya satu gambar per topik."
           : "Unggahan gambar tidak valid.";
   } else if (status >= 500) {
-    console.error("Request failed:", error.code || error.name);
+    logEvent("error", "http.error", {
+      method: req.method,
+      path: req.originalUrl.split("?")[0],
+      code: error.code || error.name,
+      ...getRequestClient(req),
+    });
     message = "Layanan belum tersedia. Silakan coba kembali.";
   } else if (status === 400 && error.type === "entity.parse.failed") {
     message = "JSON tidak valid.";
@@ -512,10 +585,14 @@ async function start() {
   }
   await mkdir(uploadDir, { recursive: true });
   server.listen(Number(process.env.PORT || 3000), "0.0.0.0", () =>
-    console.log("TanyaJawab listening on 0.0.0.0:3000"),
+    logEvent("info", "server.listening", {
+      host: "0.0.0.0",
+      port: Number(process.env.PORT || 3000),
+    }),
   );
   for (const signal of ["SIGTERM", "SIGINT"])
     process.on(signal, () => {
+      logEvent("info", "server.shutdown", { signal });
       io.close(async () => {
         await pool.end();
         process.exit(0);
@@ -524,6 +601,8 @@ async function start() {
     });
 }
 start().catch((error) => {
-  console.error("Startup failed:", error.code || error.name);
+  logEvent("error", "server.startup_failed", {
+    code: error.code || error.name,
+  });
   process.exit(1);
 });

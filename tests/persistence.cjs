@@ -51,6 +51,9 @@ function compose(args) {
     "Tetap ada setelah down dan up tanpa -v",
   );
   assert.ok(topic.image);
+  await api(path + "/topics/" + topic.id + "/vote", participant.participantToken, {
+    kind: "bingung",
+  });
   compose(["down"]);
   compose(["up", "-d"]);
   let ready = false;
@@ -72,16 +75,14 @@ function compose(args) {
   const result = await api(path + "/topics", session.managerToken);
   const saved = result.topics.find((item) => item.id === topic.id);
   assert.equal(saved.content, topic.content);
+  assert.equal(saved.poll.counts.bingung, 1);
   assert.ok(saved.image && saved.image.url);
   const image = await fetch(base + saved.image.url);
   assert.equal(image.status, 200);
   assert.equal(image.headers.get("content-type"), "image/png");
-  assert.equal(
-    Buffer.from(await image.arrayBuffer()).length,
-    pngPixel.length,
-  );
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), pngPixel);
   console.log(
-    "Persistensi lulus: sesi, token, topik, dan gambar SMB bertahan setelah compose down/up tanpa -v.",
+    "Persistensi lulus: sesi, token, topik, suara, dan isi gambar bertahan setelah compose down/up tanpa -v.",
   );
 })().catch((error) => {
   console.error(error.message);

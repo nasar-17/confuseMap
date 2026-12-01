@@ -4,7 +4,7 @@ Pedoman utama: P13_PTIK A_Kelompok7_confuseMap.pdf. Pembatasan tahap dari instru
 
 ## Cabang dan kepemilikan
 
-main berisi fondasi; rifqi-dev dibuat dari commit fondasi yang sama. Seluruh perubahan P14 Nasaruddin berada di nasar-dev. Belum ada merge ke main. Rifqi dapat meninjau diff main...nasar-dev dan mengintegrasikan perubahan setelah koordinasi tim. Penyempurnaan Docker, deployment dan diagram arsitektur tetap tugas Rifqi.
+`main` berisi aplikasi terintegrasi dengan upload gambar dan logging aktivitas. `nasar-dev` dan `rifqi-dev` berangkat dari fondasi yang sama.
 
 ## Menjalankan dan LAN
 
@@ -16,7 +16,7 @@ Browser dosen juga sebaiknya membuka origin IP yang sama agar penyimpanan token 
 
 ## Kontrak HTTP
 
-Semua request dan response API memakai JSON kecuali QR PNG. Error: {"error":"pesan"}. Request terlindungi memakai Authorization: Bearer TOKEN. Role berasal dari token di server, bukan field dari browser.
+API memakai JSON untuk data sesi dan topik, multipart untuk unggahan gambar, dan respons biner untuk QR dan gambar. Error: {"error":"pesan"}. Request terlindungi memakai Authorization: Bearer TOKEN. Role berasal dari token di server, bukan field dari browser.
 
 | Method | Path                       | Akses / kontrak                                                                                       |
 | ------ | -------------------------- | ----------------------------------------------------------------------------------------------------- |

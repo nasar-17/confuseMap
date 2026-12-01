@@ -15,7 +15,7 @@ Node `node:22-alpine`, Express 5, Socket.IO 4, MySQL `mysql:8.4`, Samba `dockurr
 5. Buka http://localhost:8080 dan /health untuk mengecek koneksi MySQL.
 6. Opsional: buka share SMB di `smb://localhost:4450/uploads` (macOS/Linux) dengan SAMBA_USER dan SAMBA_PASSWORD. Windows 11 24H2+ dapat memakai `New-SmbMapping -RemotePath \\localhost\uploads -TcpPort 4450 -UserName <user> -Password <pass>` dari PowerShell admin. Jika port 445 bebas, set `SAMBA_PORT=445` agar `\\localhost\uploads` langsung dapat dibuka.
 
-Proyek Compose bernama `tanyajawab`. Service web mendengarkan di 0.0.0.0:3000 dan dipetakan ke 8080. Service db dapat diakses di jaringan Compose melalui db:3306 dengan database `confusemap`. Volume MySQL eksternal menyimpan /var/lib/mysql dan tetap tersedia setelah `docker compose down`.
+Proyek Compose bernama `tanyajawab`. Service web mendengarkan di 0.0.0.0:3000 dan dipetakan ke 8080. Service db dapat diakses di jaringan Compose melalui db:3306 dengan database `confusemap`. Volume bernama menyimpan data MySQL dan gambar. Gunakan `docker compose down` tanpa opsi penghapusan volume untuk mempertahankan keduanya.
 
 ## Struktur
 
@@ -27,11 +27,7 @@ Lima tabel mendukung sesi dengan kode/QR, peserta anonim, topik, polling suara, 
 
 Topik dapat menyertakan satu gambar opsional (JPG, PNG, atau WebP, maksimal 5 MB) untuk dosen maupun mahasiswa. File disimpan pada volume Samba `uploads_data`, MySQL hanya menyimpan referensi dan metadata di tabel `attachments`. Server memvalidasi ukuran, format, dan isi berkas; gambar disajikan lewat URL bertanda tangan yang hanya dibuat untuk peserta sesi terkait. Gambar tampil real-time, dimuat lazy, dan dapat diperbesar dengan satu klik. Volume tetap ada setelah container dibuat ulang; `docker compose down -v` akan menghapusnya.
 
-## Git
-
-main menyimpan fondasi. nasar-dev dan rifqi-dev berangkat dari fondasi yang sama. Pekerjaan P14 berada di nasar-dev dan tidak di-merge ke main.
-
-## Penggunaan pada nasar-dev
+## Penggunaan
 
 Fitur tersedia: buat sesi, kode enam karakter dan QR, tautan rahasia pengelola, gabung anonim, tambah/baca topik dosen dan mahasiswa dengan gambar opsional, polling, serta lima tabel MySQL. Buka halaman awal untuk membuat atau bergabung ke sesi. Simpan tautan rahasia melalui tombol di ruang dosen; tanpa akun, tautan tersebut menjadi akses pengelola. Token peserta digunakan ulang oleh browser untuk sesi yang sama.
 
@@ -41,4 +37,6 @@ Peserta anonim dapat memilih **Bingung** atau **Paham** pada topik dosen, pesert
 
 Skema berada di [database/schema.sql](database/schema.sql). Startup menginisialisasi lima tabel secara idempoten pada volume baru maupun volume fondasi yang sudah ada. Suara disimpan di tabel `responses`, sedangkan `attachments` hanya menyimpan referensi gambar (nama file acak, MIME, ukuran); isi file berada di Samba. Menambah tabel baru tidak mengubah atau menghapus data lama. Mahasiswa dapat memilih pada topiknya sendiri; dosen tetap tidak memilih.
 
-Jalankan `npm test` setelah Docker siap. Pemeriksaan MySQL dan persistensi beserta kontrak API dan panduan integrasi P15 tersedia di [docs/integrasi-rifqi.md](docs/integrasi-rifqi.md). Validasi build, HTTP, MySQL dan persistensi juga dijalankan dengan binary resmi Compose v2.39.4 (SHA-256 diverifikasi). Instalasi Compose bawaan mesin tetap v5.6.0; deployment lanjutan tetap tugas tim.
+Log JSON dapat dilihat dengan `docker compose logs -f web`. Log mencatat IP koneksi, permintaan HTTP, pembuatan dan penggabungan sesi, pembuatan topik, perubahan suara, serta koneksi WebSocket. Token autentikasi dan tanda tangan URL gambar tidak dicatat. Di balik reverse proxy, IP koneksi dapat berupa IP proxy. Header `X-Forwarded-For`, jika ada, dicatat terpisah sebagai informasi dari pengirim.
+
+Jalankan `npm test` setelah Docker siap jika Node.js tersedia di host. Pemeriksaan MySQL dan persistensi beserta kontrak API tersedia di [docs/integrasi-rifqi.md](docs/integrasi-rifqi.md).
