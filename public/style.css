@@ -291,6 +291,26 @@ textarea { display: block; resize: vertical; min-height: 7rem; }
 .manager-note { margin-top: 1rem; padding-top: .875rem; border-top: 1px solid var(--line); }
 .manager-note p { margin: 0 0 .5rem; color: var(--muted); font-size: .83rem; }
 .manager-note > p:first-child { color: var(--ink); font-weight: 700; font-size: .75rem; }
+.logs-heading, .log-entry-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.logs-heading h2 { margin: 0; font-size: 1.125rem; }
+.logs-heading .outline { min-height: 2.25rem; padding: .35rem .6rem; font-size: .75rem; }
+.session-logs-modal { position: relative; width: min(94vw, 46rem); max-height: min(86vh, 52rem); padding: 1.25rem; overflow: auto; border: 1px solid var(--line); border-radius: 1rem; background: var(--paper); color: var(--ink); box-shadow: 0 30px 80px #100c1d55; }
+.session-logs-modal::backdrop { background: #100c1dcc; backdrop-filter: blur(2px); }
+.session-logs-modal .logs-heading { padding-right: 3rem; }
+.session-logs-modal .image-viewer-close { position: absolute; }
+#logs-status { margin: .5rem 0; }
+.log-list { display: grid; gap: .5rem; max-height: 28rem; margin: .75rem 0 0; padding: 0; overflow: auto; list-style: none; }
+.log-entry { padding: .65rem; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: .5rem; background: var(--paper); }
+.log-entry.log-warn { border-left-color: #b57916; }
+.log-entry.log-error { border-left-color: #a43e52; }
+.log-entry-heading { font-size: .75rem; overflow-wrap: anywhere; }
+.log-level { flex: none; color: var(--muted); font-size: .625rem; }
+.log-entry time { display: block; margin-top: .25rem; color: var(--muted); font-size: .675rem; }
+.log-content { margin: .5rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-attachment { margin-top: .5rem; }
+.log-attachment p { margin: 0 0 .35rem; color: var(--muted); font-size: .7rem; overflow-wrap: anywhere; }
+.log-attachment img { display: block; max-width: 100%; max-height: 14rem; border: 1px solid var(--line); border-radius: .5rem; object-fit: contain; }
+.log-entry pre { max-height: 8rem; margin: .5rem 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font: .675rem/1.4 ui-monospace, monospace; }
 
 .composer-bottom {
   display: flex;

@@ -125,6 +125,9 @@
                   Salin tautan rahasia ↗
                 </button>
               </div>
+              <button id="open-session-logs" class="outline" type="button">
+                Riwayat log
+              </button>
             </div>
           </aside>
           <div class="discussion">
@@ -195,6 +198,18 @@
           ×
         </button>
         <img id="image-viewer-img" alt="" />
+      </dialog>
+      <dialog id="session-logs-modal" class="session-logs-modal" aria-labelledby="logs-title">
+        <div class="logs-heading">
+          <div>
+            <p class="eyebrow">AKTIVITAS SERVER</p>
+            <h2 id="logs-title">Riwayat log sesi</h2>
+          </div>
+          <button id="close-session-logs" class="image-viewer-close" type="button" aria-label="Tutup riwayat log">×</button>
+        </div>
+        <p class="form-note">Entri baru muncul otomatis selama koneksi realtime aktif. Maksimal 100 entri terbaru dari proses web; riwayat direset saat proses web dimulai ulang.</p>
+        <p id="logs-status" class="form-note" role="status"></p>
+        <ol id="log-list" class="log-list" aria-live="polite"></ol>
       </dialog>
       <div
         id="feedback"

@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 let activeCode, token, managerToken, sessionInfo, qrObjectUrl, noticeTimer;
 let previewUrl;
+let sessionLogs = [];
 const maxImageBytes = 5 * 1024 * 1024;
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const voteLabels = {
@@ -299,6 +300,7 @@ function connectRealtime() {
   const sync = async () => {
     try {
       await refresh();
+      if (sessionInfo?.role === "dosen") await loadLogs();
       if (socket.connected && status.textContent) status.textContent = "";
     } catch {
       status.textContent = "Sinkronisasi tertunda.";
@@ -306,6 +308,7 @@ function connectRealtime() {
   };
   socket.on("connect", sync);
   socket.on("session:changed", sync);
+  socket.on("logs:entry", receiveLog);
   socket.on("disconnect", () => {
     status.textContent = socket.active
       ? "Menghubungkan kembali…"
@@ -316,6 +319,89 @@ function connectRealtime() {
       ? "Belum terhubung. Mencoba kembali…"
       : "Pembaruan langsung tidak tersedia.";
   });
+}
+function renderLogs(logs) {
+  const list = $("log-list");
+  const fragment = document.createDocumentFragment();
+  for (const log of logs) {
+    const item = document.createElement("li");
+    item.className = `log-entry log-${log.level}`;
+    const header = document.createElement("div");
+    header.className = "log-entry-heading";
+    const event = document.createElement("strong");
+    event.textContent = log.event;
+    const level = document.createElement("span");
+    level.className = "log-level";
+    level.textContent = log.level.toUpperCase();
+    const time = document.createElement("time");
+    time.dateTime = log.ts;
+    time.textContent = new Date(log.ts).toLocaleString("id-ID");
+    header.append(event, level);
+    const content = log.content ? document.createElement("p") : null;
+    if (content) {
+      content.className = "log-content";
+      content.textContent = log.content;
+    }
+    const details = document.createElement("pre");
+    const fields = { ...log };
+    delete fields.ts;
+    delete fields.level;
+    delete fields.event;
+    delete fields.content;
+    delete fields.attachment;
+    details.textContent = JSON.stringify(fields, null, 2);
+    item.append(header, time);
+    if (content) item.append(content);
+    if (log.attachment) {
+      const attachment = document.createElement("div");
+      attachment.className = "log-attachment";
+      const file = document.createElement("p");
+      file.textContent = `${log.attachment.name} · ${log.attachment.mime} · ${(log.attachment.size / 1024).toFixed(1)} KB`;
+      attachment.append(file);
+      if (log.attachment.url) {
+        const image = document.createElement("img");
+        image.src = log.attachment.url;
+        image.alt = `Lampiran ${log.attachment.name}`;
+        image.loading = "lazy";
+        image.decoding = "async";
+        attachment.append(image);
+      }
+      item.append(attachment);
+    }
+    item.append(details);
+    fragment.append(item);
+  }
+  list.replaceChildren(fragment);
+  updateLogsStatus();
+}
+function updateLogsStatus() {
+  $("logs-status").textContent = sessionLogs.length
+    ? `${sessionLogs.length} entri terbaru untuk sesi ini.`
+    : "Belum ada log untuk sesi ini.";
+}
+async function loadLogs() {
+  try {
+    const data = await api(`/api/sessions/${activeCode}/logs`);
+    const uniqueLogs = new Map(
+      [...sessionLogs, ...data.logs].map((entry) => [logKey(entry), entry]),
+    );
+    sessionLogs = [...uniqueLogs.values()]
+      .sort((a, b) => b.ts.localeCompare(a.ts))
+      .slice(0, 100);
+    renderLogs(sessionLogs);
+  } catch (error) {
+    $("logs-status").textContent = error.message;
+  }
+}
+function logKey(entry) {
+  if (!entry.attachment) return JSON.stringify(entry);
+  const { url, ...attachment } = entry.attachment;
+  return JSON.stringify({ ...entry, attachment });
+}
+function receiveLog(entry) {
+  if (entry.sessionCode !== activeCode) return;
+  sessionLogs = [entry, ...sessionLogs].slice(0, 100);
+  if ($("session-logs-modal").open) renderLogs(sessionLogs);
 }
 $("topic-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -352,6 +438,16 @@ $("copy-manager").addEventListener("click", () =>
     "Tautan rahasia disalin. Simpan untuk Anda sendiri.",
   ),
 );
+$("open-session-logs").addEventListener("click", () => {
+  $("session-logs-modal").showModal();
+  loadLogs();
+});
+$("close-session-logs").addEventListener("click", () =>
+  $("session-logs-modal").close(),
+);
+$("session-logs-modal").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
 function initHomePhotos() {
   const home = $("home");
   const slides = document.querySelectorAll(".home-photo-slide");
