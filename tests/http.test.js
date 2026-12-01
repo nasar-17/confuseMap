@@ -1,5 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { readFile } = require("node:fs/promises");
+const nodePath = require("node:path");
 const base = process.env.TEST_BASE_URL || "http://localhost:8080";
 async function request(path, { method = "GET", token, body } = {}) {
   const response = await fetch(base + path, {
@@ -16,6 +18,28 @@ async function request(path, { method = "GET", token, body } = {}) {
     headers: response.headers,
   };
 }
+async function upload(path, token, { content, image, filename, type, extra } = {}) {
+  const form = new FormData();
+  form.append("content", content);
+  if (image)
+    form.append("image", new Blob([image], { type: type || "image/png" }), filename || "gambar.png");
+  for (const item of extra || [])
+    form.append("image", new Blob([item.image], { type: item.type }), item.filename);
+  const response = await fetch(base + path, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: form,
+  });
+  return {
+    status: response.status,
+    data: await response.json(),
+    headers: response.headers,
+  };
+}
+const pngPixel = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=",
+  "base64",
+);
 test("HTTP: sesi, anonim, topik, polling, isolasi token, dan QR", async () => {
   for (let attempt = 0; attempt < 40; attempt++) {
     try {
@@ -144,7 +168,7 @@ test("HTTP: sesi, anonim, topik, polling, isolasi token, dan QR", async () => {
   const studentTopicId = studentTopic.data.id;
   assert.equal((await vote(managerTopicId, undefined, "paham")).status, 401);
   assert.equal((await vote(managerTopicId, session.managerToken, "paham")).status, 403);
-  assert.equal((await vote(studentTopicId, participant, "paham")).status, 403);
+  assert.equal((await vote(studentTopicId, participant, "bingung")).status, 200);
   assert.equal((await vote(managerTopicId, participant, "lainnya")).status, 400);
   assert.equal((await vote("18446744073709551616", participant, "paham")).status, 400);
   assert.equal((await vote(managerTopicId, other.managerToken, "paham")).status, 403);
@@ -155,7 +179,8 @@ test("HTTP: sesi, anonim, topik, polling, isolasi token, dan QR", async () => {
     assert.equal(response.status, 200);
     assert.equal(response.data.choice, kind);
   }
-  assert.equal((await vote(studentTopicId, secondParticipant, "ingin_dibahas")).status, 200);
+  assert.equal((await vote(studentTopicId, secondParticipant, "paham")).status, 200);
+  assert.equal((await vote(studentTopicId, secondParticipant, "ingin_dibahas")).status, 400);
   const readPolls = async (token) =>
     (await request(path + "/topics", { token })).data.topics.map((topic) => {
       assert.equal(Object.hasOwn(topic, "authorId"), false);
@@ -163,14 +188,14 @@ test("HTTP: sesi, anonim, topik, polling, isolasi token, dan QR", async () => {
     });
   const [managerPoll, studentPoll] = await readPolls(participant);
   assert.deepEqual(managerPoll, {
-    counts: { bingung: 0, ingin_dibahas: 0, paham: 1 },
+    counts: { bingung: 0, paham: 1 },
     choice: "paham",
     canVote: true,
   });
   assert.deepEqual(studentPoll, {
-    counts: { bingung: 0, ingin_dibahas: 1, paham: 0 },
-    choice: null,
-    canVote: false,
+    counts: { bingung: 1, paham: 1 },
+    choice: "bingung",
+    canVote: true,
   });
   for (const poll of await readPolls(session.managerToken)) {
     assert.equal(poll.choice, null);
@@ -178,7 +203,7 @@ test("HTTP: sesi, anonim, topik, polling, isolasi token, dan QR", async () => {
   }
   const [otherManagerPoll, otherStudentPoll] = await readPolls(secondParticipant);
   assert.equal(otherManagerPoll.choice, null);
-  assert.equal(otherStudentPoll.choice, "ingin_dibahas");
+  assert.equal(otherStudentPoll.choice, "paham");
   for (const route of ["/responses", "/status", "/priority"])
     assert.equal(
       (
@@ -190,6 +215,111 @@ test("HTTP: sesi, anonim, topik, polling, isolasi token, dan QR", async () => {
       ).status,
       404,
     );
+
+  const uploadSession = (
+    await request("/api/sessions", {
+      method: "POST",
+      body: { title: "__P14_TEST__ Upload" },
+    })
+  ).data;
+  const uploadPath = `/api/sessions/${uploadSession.code}`;
+  const uploadJoin = (
+    await request(uploadPath + "/join", { method: "POST", body: {} })
+  ).data;
+  const uploaded = await upload(uploadPath + "/topics", uploadJoin.participantToken, {
+    content: "Topik dengan gambar",
+    image: pngPixel,
+  });
+  assert.equal(uploaded.status, 201);
+  assert.ok(uploaded.data.image);
+  assert.match(
+    uploaded.data.image.url,
+    new RegExp(`^/api/sessions/${uploadSession.code}/attachments/\\d+\\?exp=\\d+&sig=[a-f0-9]{64}$`),
+  );
+  const imageResponse = await fetch(base + uploaded.data.image.url);
+  assert.equal(imageResponse.status, 200);
+  assert.match(imageResponse.headers.get("content-type"), /image\/png/);
+  assert.equal(Buffer.from(await imageResponse.arrayBuffer()).length, pngPixel.length);
+  assert.equal(
+    (
+      await fetch(
+        base +
+          uploaded.data.image.url.replace(/sig=[a-f0-9]{64}/, `sig=${"0".repeat(64)}`),
+      )
+    ).status,
+    403,
+  );
+  const withoutSignature = await fetch(
+    base + uploadPath + "/attachments/" + uploaded.data.image.id,
+  );
+  assert.equal(withoutSignature.status, 403);
+  const otherSessionImage = await fetch(
+    base +
+      uploaded.data.image.url.replace(uploadSession.code, session.code),
+  );
+  assert.equal(otherSessionImage.status, 403);
+  const listedImages = await request(uploadPath + "/topics", {
+    token: uploadJoin.participantToken,
+  });
+  const savedImage = listedImages.data.topics.find(
+    (topic) => topic.id === uploaded.data.id,
+  );
+  assert.ok(savedImage.image.url);
+  assert.equal(savedImage.image.mime, "image/png");
+  assert.equal(savedImage.image.size, pngPixel.length);
+  assert.equal(
+    (
+      await upload(uploadPath + "/topics", uploadJoin.participantToken, {
+        content: "Topik tanpa gambar",
+      })
+    ).data.image,
+    null,
+  );
+  const managerUpload = await upload(
+    uploadPath + "/topics",
+    uploadSession.managerToken,
+    { content: "Topik dosen bergambar", image: pngPixel },
+  );
+  assert.equal(managerUpload.status, 201);
+  assert.ok(managerUpload.data.image.url);
+  const webpUpload = await upload(
+    uploadPath + "/topics",
+    uploadJoin.participantToken,
+    {
+      content: "Topik WebP",
+      image: await readFile(
+        nodePath.join(__dirname, "..", "public", "mahasiswa-belajar.webp"),
+      ),
+      filename: "mahasiswa.webp",
+      type: "image/webp",
+    },
+  );
+  assert.equal(webpUpload.status, 201);
+  assert.equal(webpUpload.data.image.mime, "image/webp");
+  const webpResponse = await fetch(base + webpUpload.data.image.url);
+  assert.equal(webpResponse.status, 200);
+  assert.match(webpResponse.headers.get("content-type"), /image\/webp/);
+  const fakeImage = await upload(uploadPath + "/topics", uploadJoin.participantToken, {
+    content: "Bukan gambar",
+    image: Buffer.from("GIF89a bukan png"),
+  });
+  assert.equal(fakeImage.status, 400);
+  const oversized = await upload(uploadPath + "/topics", uploadJoin.participantToken, {
+    content: "Terlalu besar",
+    image: Buffer.alloc(5 * 1024 * 1024 + 1),
+  });
+  assert.equal(oversized.status, 413);
+  const twoImages = await upload(uploadPath + "/topics", uploadJoin.participantToken, {
+    content: "Dua gambar",
+    image: pngPixel,
+    extra: [{ image: pngPixel, type: "image/png", filename: "kedua.png" }],
+  });
+  assert.equal(twoImages.status, 400);
+  const emptyImage = await upload(uploadPath + "/topics", uploadJoin.participantToken, {
+    content: "Gambar kosong",
+    image: Buffer.alloc(0),
+  });
+  assert.equal(emptyImage.status, 400);
   const socket = await fetch(base + "/socket.io/?EIO=4&transport=polling");
   assert.equal(socket.status, 400);
   assert.equal((await socket.json()).message, "Transport unknown");

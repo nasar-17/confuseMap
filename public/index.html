@@ -138,6 +138,36 @@
                 required
                 placeholder="Tuliskan pertanyaan atau topik yang belum jelas…"
               ></textarea>
+              <div class="composer-attach">
+                <input
+                  id="topic-image"
+                  name="image"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                />
+                <label class="file-picker" for="topic-image">
+                  <span aria-hidden="true">＋</span>
+                  <span
+                    >Tambah gambar
+                    <small>opsional · JPG, PNG, WebP · maks 5 MB</small></span
+                  >
+                </label>
+                <span id="image-name" class="form-note"></span>
+                <button
+                  id="remove-image"
+                  class="text-link"
+                  type="button"
+                  hidden
+                >
+                  Hapus
+                </button>
+              </div>
+              <div id="image-preview" class="image-preview" hidden>
+                <img
+                  id="image-preview-img"
+                  alt="Pratinjau gambar yang akan diunggah"
+                />
+              </div>
               <div class="composer-bottom">
                 <span id="char-count">0 / 1000</span
                 ><button class="primary" type="submit">
@@ -155,6 +185,17 @@
           </div>
         </div>
       </section>
+      <dialog id="image-viewer" class="image-viewer">
+        <button
+          id="image-viewer-close"
+          class="image-viewer-close"
+          type="button"
+          aria-label="Tutup gambar"
+        >
+          ×
+        </button>
+        <img id="image-viewer-img" alt="" />
+      </dialog>
       <div
         id="feedback"
         class="feedback"

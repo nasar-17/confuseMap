@@ -1,6 +1,22 @@
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const base = process.env.TEST_BASE_URL || "http://localhost:8080";
+const pngPixel = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=",
+  "base64",
+);
+async function uploadTopic(path, token, content) {
+  const form = new FormData();
+  form.append("content", content);
+  form.append("image", new Blob([pngPixel], { type: "image/png" }), "persist.png");
+  const res = await fetch(base + path, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  assert.ok(res.ok, `HTTP ${res.status}`);
+  return res.json();
+}
 async function api(path, token, body) {
   const res = await fetch(base + path, {
     method: body ? "POST" : "GET",
@@ -29,9 +45,12 @@ function compose(args) {
   });
   const path = `/api/sessions/${session.code}`;
   const participant = await api(path + "/join", null, {});
-  const topic = await api(path + "/topics", participant.participantToken, {
-    content: "Tetap ada setelah down dan up tanpa -v",
-  });
+  const topic = await uploadTopic(
+    path + "/topics",
+    participant.participantToken,
+    "Tetap ada setelah down dan up tanpa -v",
+  );
+  assert.ok(topic.image);
   compose(["down"]);
   compose(["up", "-d"]);
   let ready = false;
@@ -51,10 +70,18 @@ function compose(args) {
     "mahasiswa",
   );
   const result = await api(path + "/topics", session.managerToken);
-  assert.equal(result.topics[0].id, topic.id);
-  assert.equal(result.topics[0].content, topic.content);
+  const saved = result.topics.find((item) => item.id === topic.id);
+  assert.equal(saved.content, topic.content);
+  assert.ok(saved.image && saved.image.url);
+  const image = await fetch(base + saved.image.url);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("content-type"), "image/png");
+  assert.equal(
+    Buffer.from(await image.arrayBuffer()).length,
+    pngPixel.length,
+  );
   console.log(
-    "Persistensi lulus: sesi, kedua token, peserta, dan topik bertahan setelah compose down/up tanpa -v.",
+    "Persistensi lulus: sesi, token, topik, dan gambar SMB bertahan setelah compose down/up tanpa -v.",
   );
 })().catch((error) => {
   console.error(error.message);

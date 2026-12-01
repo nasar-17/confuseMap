@@ -1,8 +1,10 @@
 const $ = (id) => document.getElementById(id);
 let activeCode, token, managerToken, sessionInfo, qrObjectUrl, noticeTimer;
+let previewUrl;
+const maxImageBytes = 5 * 1024 * 1024;
+const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const voteLabels = {
   bingung: "Bingung",
-  ingin_dibahas: "Ingin dibahas",
   paham: "Paham",
 };
 const pendingVotes = new Set();
@@ -32,10 +34,11 @@ function storage(type, action, key, value) {
   }
 }
 async function api(url, options = {}) {
+  const isForm = options.body instanceof FormData;
   const response = await fetch(url, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      ...(isForm ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
@@ -111,6 +114,61 @@ $("code").addEventListener("input", () => {
 $("topic").addEventListener("input", () => {
   $("char-count").textContent = `${$("topic").value.length} / 1000`;
 });
+function clearPreview(keepInput = false) {
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = null;
+  if (!keepInput) $("topic-image").value = "";
+  $("image-preview").hidden = true;
+  $("image-preview-img").removeAttribute("src");
+  $("image-name").textContent = "";
+  $("remove-image").hidden = true;
+}
+$("topic-image").addEventListener("change", () => {
+  const file = $("topic-image").files[0];
+  if (!file) return clearPreview();
+  if (!imageTypes.has(file.type)) {
+    clearPreview();
+    notify("Format gambar harus JPG, PNG, atau WebP.", true);
+    return;
+  }
+  if (!file.size) {
+    clearPreview();
+    notify("Gambar kosong. Pilih berkas lain.", true);
+    return;
+  }
+  if (file.size > maxImageBytes) {
+    clearPreview();
+    notify("Ukuran gambar maksimal 5 MB.", true);
+    return;
+  }
+  clearPreview(true);
+  previewUrl = URL.createObjectURL(file);
+  $("image-preview-img").src = previewUrl;
+  $("image-preview").hidden = false;
+  $("image-name").textContent =
+    `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`;
+  $("remove-image").hidden = false;
+});
+$("remove-image").addEventListener("click", clearPreview);
+function openImage(url, alt) {
+  const dialog = $("image-viewer");
+  if (typeof dialog.showModal !== "function") {
+    window.open(url, "_blank", "noopener");
+    return;
+  }
+  $("image-viewer-img").src = url;
+  $("image-viewer-img").alt = alt;
+  dialog.showModal();
+}
+$("image-viewer-close").addEventListener("click", () =>
+  $("image-viewer").close(),
+);
+$("image-viewer").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
+$("image-viewer").addEventListener("close", () =>
+  $("image-viewer-img").removeAttribute("src"),
+);
 function renderTopics(topics) {
   const list = $("topic-list");
   const focus = document.activeElement?.dataset;
@@ -141,6 +199,27 @@ function renderTopics(topics) {
       ),
     );
     card.append(body, meta);
+    if (topic.image) {
+      const figure = document.createElement("figure");
+      figure.className = "topic-image";
+      const zoom = document.createElement("button");
+      zoom.type = "button";
+      zoom.className = "topic-image-button";
+      zoom.setAttribute("aria-label", "Perbesar gambar");
+      const image = document.createElement("img");
+      image.src = topic.image.url;
+      image.alt = topic.image.name
+        ? `Gambar: ${topic.image.name}`
+        : "Gambar topik";
+      image.loading = "lazy";
+      image.decoding = "async";
+      zoom.append(image);
+      zoom.addEventListener("click", () =>
+        openImage(topic.image.url, image.alt),
+      );
+      figure.append(zoom);
+      card.append(figure);
+    }
     if (topic.poll) {
       const poll = document.createElement("div");
       poll.className = "topic-poll";
@@ -241,12 +320,17 @@ function connectRealtime() {
 $("topic-form").addEventListener("submit", (event) => {
   event.preventDefault();
   submit(event.currentTarget, async () => {
+    const data = new FormData();
+    data.append("content", $("topic").value);
+    const image = $("topic-image").files[0];
+    if (image) data.append("image", image);
     await api(`/api/sessions/${activeCode}/topics`, {
       method: "POST",
-      body: JSON.stringify({ content: $("topic").value }),
+      body: data,
     });
     $("topic").value = "";
     $("char-count").textContent = "0 / 1000";
+    clearPreview();
     notify("Topik tersimpan.");
     await refresh();
   });

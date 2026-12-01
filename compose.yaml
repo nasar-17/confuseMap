@@ -13,9 +13,26 @@ services:
       DB_USER: confusemap
       DB_PASSWORD: ${DB_PASSWORD:?Isi DB_PASSWORD pada .env}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads_data:/app/uploads
     depends_on:
       db:
         condition: service_healthy
+  samba:
+    image: dockurr/samba@sha256:2a0452a12b7a244a22f18d0f233101bb8d4952b5500ae263905e3b9dad3bf2ae
+    environment:
+      NAME: ${SAMBA_SHARE:-uploads}
+      USER: ${SAMBA_USER:-confusemap}
+      PASS: ${SAMBA_PASSWORD:?Isi SAMBA_PASSWORD pada .env}
+      RW: "false"
+      UID: "1000"
+      GID: "1000"
+    ports:
+      - "127.0.0.1:${SAMBA_PORT:-4450}:445"
+    volumes:
+      - uploads_data:/shared
+    restart: unless-stopped
   db:
     image: mysql:8.4
     environment:
@@ -36,6 +53,6 @@ services:
       timeout: 5s
       retries: 30
 volumes:
+  uploads_data:
   db_data:
-    external: true
     name: ${DB_VOLUME:-confusemap_db_data}
