@@ -17,14 +17,24 @@ const { imageSize } = require("image-size");
 const {
   apiLogger,
   getRequestClient,
+  getSessionLogs,
   getSocketClient,
   logEvent,
+  onLogEvent,
 } = require("./logger");
 const app = express();
 const server = createServer(app);
 const io = new Server(server, { transports: ["websocket"], maxHttpBufferSize: 8192 });
 const pollChoices = ["bingung", "paham"];
 const sessionRoom = (id) => `session:${id}`;
+const sessionLogsRoom = (code) => `session-logs:${code}`;
+onLogEvent((entry) => {
+  if (entry.sessionCode)
+    io.to(sessionLogsRoom(entry.sessionCode)).emit(
+      "logs:entry",
+      presentLogEntry(entry, entry.sessionCode),
+    );
+});
 app.disable("x-powered-by");
 const pool = mysql.createPool({
   host: process.env.DB_HOST || "db",
@@ -111,6 +121,16 @@ function imageUrl(sessionCode, imageId) {
     Math.ceil((Date.now() + imageUrlTtl) / imageUrlBucket) * imageUrlBucket;
   const signature = imageSign(sessionCode, imageId, expires);
   return `/api/sessions/${sessionCode}/attachments/${imageId}?exp=${expires}&sig=${signature}`;
+}
+function presentLogEntry(entry, sessionCode) {
+  if (!entry.attachment) return entry;
+  return {
+    ...entry,
+    attachment: {
+      ...entry.attachment,
+      url: imageUrl(sessionCode, entry.attachment.id),
+    },
+  };
 }
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -288,6 +308,8 @@ io.use(async (socket, next) => {
 });
 io.on("connection", (socket) => {
   socket.join(sessionRoom(socket.data.sessionId));
+  if (socket.data.role === "dosen")
+    socket.join(sessionLogsRoom(socket.data.sessionCode));
   logEvent("info", "ws.connect", {
     sessionCode: socket.data.sessionCode,
     role: socket.data.role,
@@ -326,6 +348,15 @@ app.get("/api/sessions/:code/qr", authorize, async (req, res) => {
     { width: 360, margin: 2, errorCorrectionLevel: "M" },
   );
   res.type("png").send(png);
+});
+app.get("/api/sessions/:code/logs", authorize, (req, res) => {
+  if (req.actor.role !== "dosen")
+    throw fail(403, "Hanya dosen yang dapat melihat log sesi.");
+  res.json({
+    logs: getSessionLogs(req.session.code).map((entry) =>
+      presentLogEntry(entry, req.session.code),
+    ),
+  });
 });
 app.get("/api/sessions/:code/topics", authorize, async (req, res) => {
   const participantId = req.actor.participantId;
@@ -476,7 +507,18 @@ app.post("/api/sessions/:code/topics", authorize, parseTopicBody, async (req, re
       participantId: req.actor.participantId === null
         ? null
         : String(req.actor.participantId),
+      content,
       contentLength: content.length,
+      ...(savedImage
+        ? {
+            attachment: {
+              id: savedImage.id,
+              name: savedImage.name,
+              mime: savedImage.mime,
+              size: savedImage.size,
+            },
+          }
+        : {}),
       ...getRequestClient(req),
     });
     io.to(sessionRoom(req.session.id)).emit("session:changed");
