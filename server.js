@@ -17,7 +17,7 @@ const { imageSize } = require("image-size");
 const app = express();
 const server = createServer(app);
 const io = new Server(server, { transports: ["websocket"], maxHttpBufferSize: 8192 });
-const pollChoices = ["bingung", "ingin_dibahas", "paham"];
+const pollChoices = ["bingung", "paham"];
 const sessionRoom = (id) => `session:${id}`;
 app.disable("x-powered-by");
 const pool = mysql.createPool({
@@ -282,9 +282,8 @@ app.get("/api/sessions/:code/topics", authorize, async (req, res) => {
   const [rows] = await pool.execute(
     `SELECT t.id, t.content, t.author_role AS authorRole, t.created_at AS createdAt,
        COUNT(CASE WHEN r.kind = 'bingung' THEN 1 END) AS bingung,
-       COUNT(CASE WHEN r.kind = 'ingin_dibahas' THEN 1 END) AS ingin_dibahas,
        COUNT(CASE WHEN r.kind = 'paham' THEN 1 END) AS paham,
-       MAX(CASE WHEN r.participant_id = CAST(? AS UNSIGNED) THEN r.kind END) AS choice,
+       MAX(CASE WHEN r.participant_id = CAST(? AS UNSIGNED) AND r.kind IN ('bingung', 'paham') THEN r.kind END) AS choice,
        a.id AS imageId, a.mime_type AS imageMime, a.size AS imageSize,
        a.original_name AS imageName
      FROM topics t
@@ -296,7 +295,7 @@ app.get("/api/sessions/:code/topics", authorize, async (req, res) => {
     [participantId, req.session.id],
   );
   const topics = rows.map(
-    ({ bingung, ingin_dibahas, paham, choice, imageId, imageMime, imageSize, imageName, ...topic }) => ({
+    ({ bingung, paham, choice, imageId, imageMime, imageSize, imageName, ...topic }) => ({
       ...topic,
       image: imageId
         ? {
@@ -308,7 +307,7 @@ app.get("/api/sessions/:code/topics", authorize, async (req, res) => {
           }
         : null,
       poll: {
-        counts: { bingung: Number(bingung), ingin_dibahas: Number(ingin_dibahas), paham: Number(paham) },
+        counts: { bingung: Number(bingung), paham: Number(paham) },
         choice,
         canVote: participantId !== null,
       },

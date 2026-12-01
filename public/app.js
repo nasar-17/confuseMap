@@ -5,7 +5,6 @@ const maxImageBytes = 5 * 1024 * 1024;
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const voteLabels = {
   bingung: "Bingung",
-  ingin_dibahas: "Ingin dibahas",
   paham: "Paham",
 };
 const pendingVotes = new Set();

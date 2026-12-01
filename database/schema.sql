@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS responses (
   session_id BIGINT UNSIGNED NOT NULL,
   participant_id BIGINT UNSIGNED NOT NULL,
   topic_id BIGINT UNSIGNED NOT NULL,
-  kind ENUM('bingung', 'ingin_dibahas', 'paham') NOT NULL,
+  kind ENUM('bingung', 'paham') NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY one_response (participant_id, topic_id),
   FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,

@@ -37,7 +37,7 @@ Fitur tersedia: buat sesi, kode enam karakter dan QR, tautan rahasia pengelola, 
 
 Untuk akses QR melalui Wi-Fi, set `PUBLIC_BASE_URL=http://IP_WIFI_LAPTOP:8080` pada .env, lalu `docker compose up -d`. Gunakan IP laptop yang dapat dijangkau peserta. Buka origin yang sama pada browser dosen.
 
-Peserta anonim dapat memilih **Bingung**, **Ingin dibahas**, atau **Paham** pada topik dosen, peserta lain, dan topiknya sendiri. Mengubah pilihan mengganti suara sebelumnya. Dosen dapat melihat rekap. Pembaruan topik, jumlah peserta, dan hasil polling tampil otomatis, termasuk saat WebSocket tersambung kembali.
+Peserta anonim dapat memilih **Bingung** atau **Paham** pada topik dosen, peserta lain, dan topiknya sendiri. Mengubah pilihan mengganti suara sebelumnya. Dosen dapat melihat rekap. Pembaruan topik, jumlah peserta, dan hasil polling tampil otomatis, termasuk saat WebSocket tersambung kembali.
 
 Skema berada di [database/schema.sql](database/schema.sql). Startup menginisialisasi lima tabel secara idempoten pada volume baru maupun volume fondasi yang sudah ada. Suara disimpan di tabel `responses`, sedangkan `attachments` hanya menyimpan referensi gambar (nama file acak, MIME, ukuran); isi file berada di Samba. Menambah tabel baru tidak mengubah atau menghapus data lama. Mahasiswa dapat memilih pada topiknya sendiri; dosen tetap tidak memilih.
 

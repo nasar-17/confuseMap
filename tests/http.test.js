@@ -179,7 +179,8 @@ test("HTTP: sesi, anonim, topik, polling, isolasi token, dan QR", async () => {
     assert.equal(response.status, 200);
     assert.equal(response.data.choice, kind);
   }
-  assert.equal((await vote(studentTopicId, secondParticipant, "ingin_dibahas")).status, 200);
+  assert.equal((await vote(studentTopicId, secondParticipant, "paham")).status, 200);
+  assert.equal((await vote(studentTopicId, secondParticipant, "ingin_dibahas")).status, 400);
   const readPolls = async (token) =>
     (await request(path + "/topics", { token })).data.topics.map((topic) => {
       assert.equal(Object.hasOwn(topic, "authorId"), false);
@@ -187,12 +188,12 @@ test("HTTP: sesi, anonim, topik, polling, isolasi token, dan QR", async () => {
     });
   const [managerPoll, studentPoll] = await readPolls(participant);
   assert.deepEqual(managerPoll, {
-    counts: { bingung: 0, ingin_dibahas: 0, paham: 1 },
+    counts: { bingung: 0, paham: 1 },
     choice: "paham",
     canVote: true,
   });
   assert.deepEqual(studentPoll, {
-    counts: { bingung: 1, ingin_dibahas: 1, paham: 0 },
+    counts: { bingung: 1, paham: 1 },
     choice: "bingung",
     canVote: true,
   });
@@ -202,7 +203,7 @@ test("HTTP: sesi, anonim, topik, polling, isolasi token, dan QR", async () => {
   }
   const [otherManagerPoll, otherStudentPoll] = await readPolls(secondParticipant);
   assert.equal(otherManagerPoll.choice, null);
-  assert.equal(otherStudentPoll.choice, "ingin_dibahas");
+  assert.equal(otherStudentPoll.choice, "paham");
   for (const route of ["/responses", "/status", "/priority"])
     assert.equal(
       (

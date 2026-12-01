@@ -63,7 +63,7 @@ const mysql = require("mysql2/promise");
     assert.deepEqual(savedVotes, [
       { participant_id: participants[0].id, topic_id: topics[0].id, kind: "paham" },
       { participant_id: participants[0].id, topic_id: topics[1].id, kind: "bingung" },
-      { participant_id: participants[1].id, topic_id: topics[1].id, kind: "ingin_dibahas" },
+      { participant_id: participants[1].id, topic_id: topics[1].id, kind: "paham" },
     ]);
     await db.beginTransaction();
     await db.query(
